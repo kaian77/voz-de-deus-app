@@ -22,7 +22,7 @@ export interface ExerciseInfo {
   emoji: string;
   /** Regra da câmera usada (o próprio id nos 14; na biblioteca, o movimento igual). Sem = contagem por toque. */
   coach?: CamId;
-  /** Animação do Tonhão (coach ou o movimento parecido). */
+  /** Animação do personal (Parafuso), do coach ou do movimento parecido. */
   anim?: CamId;
   group?: string;
   equip?: string;
@@ -190,8 +190,8 @@ export const store = {
   },
 };
 
-export interface Prefs { voice: boolean; record: boolean; strictPullup: boolean; countdown: number; name: string; laugh: boolean }
-const DEFAULT_PREFS: Prefs = { voice: true, record: true, strictPullup: true, countdown: 5, name: "", laugh: true };
+export interface Prefs { voice: boolean; record: boolean; strictPullup: boolean; countdown: number; name: string; laugh: boolean; robot: boolean }
+const DEFAULT_PREFS: Prefs = { voice: true, record: true, strictPullup: true, countdown: 5, name: "", laugh: true, robot: true };
 
 export function today(d = new Date()): string {
   const z = (n: number) => String(n).padStart(2, "0");
