@@ -5,10 +5,10 @@ on:
   workflow_dispatch:
     inputs:
       cmd:
-        description: "one | start | status | audit | dedupe"
+        description: "one | start | status | audit | dedupe | bundle"
         default: status
       arg:
-        description: "nome do produto (one; vários com ; ou latest:N)"
+        description: "one: nome do produto (vários com ; ou latest:N) · bundle: mínimo;porcentagem;dias (5;10;14)"
         default: ""
 
 permissions:
