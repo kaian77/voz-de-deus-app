@@ -195,7 +195,7 @@ if (Deno.args[0] === "kits") {
     { title: "Kit 4 Pins Zé Gotinha Mais Vendidos Metal Esmaltado", tag: "mais vendidos", model: "Mais Vendidos",
       keys: ["presidente", "saude indigena", "cangaceiro", "pernambuco"] },
     { title: "Kit 4 Pins Saúde Da Mulher Zé Gotinha Metal Esmaltado", tag: "saude da mulher zé", model: "Saúde Da Mulher",
-      keys: ["saude da mulher", "amamentacao", "gravidinha", "gotinha vacinadora|vacinadora"] },
+      keys: ["saude da mulher", "amamentacao", "gravidinha", "gotinha vacinadora|vacinadora indigena"] },
     { title: "Kit 4 Pins Fé E Brasil Zé Gotinha Metal Esmaltado", tag: "fe e brasil", model: "Fé E Brasil",
       keys: ["nossa senhora aparecida", "ze brasil", "presidente", "o sus e nosso"] },
   ];
