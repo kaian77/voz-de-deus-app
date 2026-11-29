@@ -276,6 +276,16 @@ if (Deno.args[0] === "kits") {
   }
   Deno.exit(0);
 }
+if (Deno.args[0] === "pics") {
+  // Só leitura: links das fotos dos anúncios (Deno.args[1] = ids separados por vírgula)
+  for (const id of (Deno.args[1] ?? "").split(",").filter(Boolean)) {
+    const r = await fetch(`${API}/items/${id}?attributes=id,title,price,pictures`, { headers: { Authorization: `Bearer ${token}` } });
+    const it = await r.json();
+    console.log("ITEM", id, it.price, it.title);
+    for (const p of it.pictures ?? []) console.log("PIC", id, p.secure_url ?? p.url);
+  }
+  Deno.exit(0);
+}
 if (Deno.args[0] === "sync") {
   const sy = acc.meta?.ml_sync;
   console.log("total", sy.total, "fila", sy.queue.length, "feitos", sy.done.length, "únicos", new Set(sy.done.map((d: { id: number }) => d.id)).size, "inflight", JSON.stringify(sy.inflight));

@@ -7,6 +7,9 @@ on:
       cmd:
         description: "probe | chat | report | kits | stock0 | requeue | sync | novideos"
         default: probe
+      arg:
+        description: "pics: ids separados por vírgula"
+        default: ""
 
 permissions:
   contents: read
@@ -35,4 +38,4 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - run: deno run -A --node-modules-dir=none scripts/ml-clips.ts ${{ inputs.cmd }}
+      - run: deno run -A --node-modules-dir=none scripts/ml-clips.ts ${{ inputs.cmd }} "${{ inputs.arg }}"
