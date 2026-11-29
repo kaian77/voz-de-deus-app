@@ -188,19 +188,21 @@ if (Deno.args[0] === "kits") {
   }
   const name = (i: { title?: string; family_name?: string }) => norm(i.family_name || i.title || "");
   const single = items.filter((i) => !/^\s*(kit|combo|pin\/kit)\b/.test(name(i)) && !/\bkit\b/.test(name(i)));
-  const find = (key: string) => single.find((i) => name(i).includes(key));
+  // "a|b": tenta a primeira; a outra só se não achar (evita pegar a versão "Indígena" da Vacinadora)
+  const find = (key: string) => key.split("|").map((k) => single.find((i) => name(i).includes(k) && !(k === "vacinadora" && name(i).includes("indigena")))).find(Boolean);
 
   const KITS = [
     { title: "Kit 4 Pins Zé Gotinha Mais Vendidos Metal Esmaltado", tag: "mais vendidos", model: "Mais Vendidos",
       keys: ["presidente", "saude indigena", "cangaceiro", "pernambuco"] },
     { title: "Kit 4 Pins Saúde Da Mulher Zé Gotinha Metal Esmaltado", tag: "saude da mulher zé", model: "Saúde Da Mulher",
-      keys: ["saude da mulher", "amamentacao", "gravidinha", "vacinadora"] },
+      keys: ["saude da mulher", "amamentacao", "gravidinha", "gotinha vacinadora|vacinadora"] },
     { title: "Kit 4 Pins Fé E Brasil Zé Gotinha Metal Esmaltado", tag: "fe e brasil", model: "Fé E Brasil",
       keys: ["nossa senhora aparecida", "ze brasil", "presidente", "o sus e nosso"] },
   ];
   const TEMPLATE = "MLB7575044444"; // Kit Pins Vacinação SUS: kit no ar com frete grátis
   const tpl = (await get(`/items/${TEMPLATE}?include_attributes=all`)).body;
-  const OWN = new Set(["SELLER_SKU", "GTIN", "MODEL", "ALPHANUMERIC_MODEL", "LINE", "CHARACTER", "COLOR", "PATTERN_NAME", "SALE_FORMAT", "UNITS_PER_PACK"]);
+  // SALE_FORMAT fica o do modelo (o ML recusa "Kit" escrito; o do kit Vacinação vem com o value_id certo)
+  const OWN = new Set(["SELLER_SKU", "GTIN", "MODEL", "ALPHANUMERIC_MODEL", "LINE", "CHARACTER", "COLOR", "PATTERN_NAME", "UNITS_PER_PACK"]);
   // deno-lint-ignore no-explicit-any
   const baseAttrs = (tpl.attributes ?? []).filter((a: any) => !OWN.has(a.id) && (a.value_id || a.value_name))
     // deno-lint-ignore no-explicit-any
@@ -215,20 +217,23 @@ if (Deno.args[0] === "kits") {
   };
   const picUrl = (i: { pictures?: { secure_url?: string; url?: string }[] }) => i.pictures?.[0]?.secure_url ?? i.pictures?.[0]?.url;
 
-  for (const kit of KITS) {
+  for (const kit of KITS) await (async () => {
     console.log(`\n### ${kit.title}`);
-    if (items.some((i) => name(i).includes(norm(kit.tag)) && /\bkit 4\b/.test(name(i)))) { console.log("já existe, pulei"); continue; }
+    if (items.some((i) => name(i).includes(norm(kit.tag)) && /\bkit 4\b/.test(name(i)))) { console.log("já existe, pulei"); return; }
     const parts = kit.keys.map(find);
     const missing = kit.keys.filter((_, k) => !parts[k]);
-    if (missing.length) { console.log("NÃO ACHEI", missing.join(", ")); continue; }
+    if (missing.length) { console.log("NÃO ACHEI", missing.join(", ")); return; }
     for (const p of parts) console.log("  pin", p.id, p.family_name || p.title);
     // Foto principal: os 4 pins em 2x2 num fundo branco 1200x1200
     const canvas = new Image(1200, 1200).fill(0xffffffff);
     const urls: string[] = [];
     for (const [k, p] of parts.entries()) {
       const url = picUrl(p) ?? "";
-      urls.push(url);
-      const img = await Image.decode(new Uint8Array(await (await fetch(url)).arrayBuffer()));
+      urls.push(url.replace(/\.webp(\?.*)?$/i, ".jpg"));
+      // O ML serve .webp, que o montador não lê: pede a mesma foto em JPG
+      const jpg = url.replace(/\.webp(\?.*)?$/i, ".jpg");
+      const raw = new Uint8Array(await (await fetch(jpg, { headers: { Accept: "image/jpeg" } })).arrayBuffer());
+      const img = await Image.decode(raw).catch((e: unknown) => { throw new Error(`foto do pin ${p.id} (${jpg}, ${raw.slice(0, 12)}): ${e}`); });
       const s = Math.min(560 / img.width, 560 / img.height);
       img.resize(Math.round(img.width * s), Math.round(img.height * s));
       const cx = (k % 2) * 600 + 300, cy = Math.floor(k / 2) * 600 + 300;
@@ -236,7 +241,7 @@ if (Deno.args[0] === "kits") {
     }
     const cover = await upload(await canvas.encodeJPEG(90), "kit.jpg");
     const pictures = [{ id: cover }, ...urls.map((u) => ({ source: u }))];
-    const attributes = [...baseAttrs, { id: "SALE_FORMAT", value_name: "Kit" }, { id: "UNITS_PER_PACK", value_name: "4" },
+    const attributes = [...baseAttrs, { id: "UNITS_PER_PACK", value_name: "4" },
       { id: "MODEL", value_name: kit.model }, { id: "COLOR", value_name: "Multicolorido" }];
     const body: Record<string, unknown> = {
       title: kit.title, category_id: tpl.category_id, price: 89.9, currency_id: "BRL", available_quantity: 50,
@@ -252,12 +257,12 @@ if (Deno.args[0] === "kits") {
       const { title: _t, ...rest } = body;
       r = await send("POST", "/items", { ...rest, family_name: kit.title });
     }
-    if (r.status >= 300) { console.log("ERRO", r.status, JSON.stringify(r.body).slice(0, 800)); continue; }
+    if (r.status >= 300) { console.log("ERRO", r.status, JSON.stringify(r.body).slice(0, 800)); return; }
     const pinsList = parts.map((p) => `• ${p.family_name || p.title}`).join("\n");
     const desc = `${kit.title}\n\nVocê leva 4 pins de metal esmaltado:\n${pinsList}\n\nPins colecionáveis da Brax Pins Mania, com fecho de borboleta, ideais para jaleco, crachá, mochila e bolsa. Enviados em cartelinha personalizada.\n\nFrete grátis.`;
     const d = await send("POST", `/items/${r.body.id}/description`, { plain_text: desc });
     console.log("CRIADO", r.body.id, r.body.status, r.body.permalink, "descrição:", d.status);
-  }
+  })().catch((e) => console.log("ERRO", e instanceof Error ? e.message : e));
 
   console.log("\n### Teste R$ 79,90 com frete grátis");
   for (const id of ["MLB5174870189", "MLB7575027528", "MLB5173321483"]) {
