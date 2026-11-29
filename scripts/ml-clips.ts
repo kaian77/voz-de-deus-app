@@ -84,6 +84,82 @@ if (Deno.args[0] === "requeue") {
   console.log("de volta na fila:", await requeueProducts(db, acc.id, ids), "(erros:", errs.length, ")");
   Deno.exit(0);
 }
+if (Deno.args[0] === "report") {
+  // Só leitura: vendas dos últimos 30 dias (pins por pedido, mais vendidos), kits no ar e promoções que a conta pode usar
+  const seller = acc.external_id;
+  const get = async (path: string) => {
+    const r = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  };
+  const since = new Date(Date.now() - 30 * 86400_000).toISOString();
+  // deno-lint-ignore no-explicit-any
+  const orders: any[] = [];
+  for (let off = 0; off < 2000; off += 50) {
+    const r = await get(`/orders/search?seller=${seller}&order.status=paid&order.date_created.from=${since}&sort=date_desc&limit=50&offset=${off}`);
+    const res = r.body.results ?? [];
+    orders.push(...res);
+    if (res.length < 50) break;
+  }
+  const packs = new Map<string, { units: number; total: number }>();
+  const byItem = new Map<string, { title: string; units: number; orders: number; price: number }>();
+  for (const o of orders) {
+    const key = String(o.pack_id ?? o.id);
+    const p = packs.get(key) ?? { units: 0, total: 0 };
+    for (const li of o.order_items ?? []) {
+      p.units += li.quantity;
+      p.total += li.quantity * li.unit_price;
+      const it = byItem.get(li.item.id) ?? { title: li.item.title, units: 0, orders: 0, price: li.unit_price };
+      it.units += li.quantity;
+      it.orders += 1;
+      byItem.set(li.item.id, it);
+    }
+    packs.set(key, p);
+  }
+  const ps = [...packs.values()];
+  const units = ps.reduce((s, p) => s + p.units, 0);
+  const revenue = ps.reduce((s, p) => s + p.total, 0);
+  const dist: Record<string, number> = {};
+  for (const p of ps) {
+    const k = p.units >= 5 ? "5+" : String(p.units);
+    dist[k] = (dist[k] ?? 0) + 1;
+  }
+  console.log("=== VENDAS 30 DIAS ===");
+  console.log(JSON.stringify({
+    pedidos: ps.length, pins: units, pins_por_pedido: +(units / Math.max(1, ps.length)).toFixed(2),
+    ticket_medio: +(revenue / Math.max(1, ps.length)).toFixed(2), faturamento: +revenue.toFixed(2), pedidos_por_qtd: dist,
+  }));
+  console.log("=== MAIS VENDIDOS ===");
+  const ranked = [...byItem.entries()].sort((a, b) => b[1].units - a[1].units);
+  for (const [id, it] of ranked.slice(0, 25)) console.log(`${it.units}un ${it.orders}ped R$${it.price} ${id} ${it.title}`);
+  const ids: string[] = [];
+  for (let off = 0; off < 1000; off += 100) {
+    const r = await get(`/users/${seller}/items/search?status=active&limit=100&offset=${off}`);
+    const res = r.body.results ?? [];
+    ids.push(...res);
+    if (res.length < 100) break;
+  }
+  // deno-lint-ignore no-explicit-any
+  const items: any[] = [];
+  for (const id of ids) {
+    const r = await get(`/items/${id}?attributes=id,title,price,sold_quantity,available_quantity,shipping,listing_type_id`);
+    if (r.status === 200) items.push(r.body);
+  }
+  const prices = items.map((i) => i.price).sort((a, b) => a - b);
+  console.log("=== ANÚNCIOS ATIVOS ===", items.length, "preço mediano R$", prices[Math.floor(prices.length / 2)]);
+  console.log("=== KITS NO AR ===");
+  for (const i of items.filter((i) => /\b(kit|combo)\b/i.test(i.title))) {
+    console.log(`R$${i.price} vendidos:${i.sold_quantity} estoque:${i.available_quantity} frete_gratis:${i.shipping?.free_shipping} ${i.listing_type_id} ${i.id} ${i.title}`);
+  }
+  console.log("=== PROMOÇÕES DA CONTA ===");
+  const promos = await get(`/seller-promotions/users/${seller}?app_version=v2`);
+  console.log(promos.status, JSON.stringify(promos.body).slice(0, 3000));
+  const top = ranked[0]?.[0] ?? ids[0];
+  if (top) {
+    const ip = await get(`/seller-promotions/items/${top}?app_version=v2`);
+    console.log("PROMOÇÕES PARA", top, ip.status, JSON.stringify(ip.body).slice(0, 3000));
+  }
+  Deno.exit(0);
+}
 if (Deno.args[0] === "sync") {
   const sy = acc.meta?.ml_sync;
   console.log("total", sy.total, "fila", sy.queue.length, "feitos", sy.done.length, "únicos", new Set(sy.done.map((d: { id: number }) => d.id)).size, "inflight", JSON.stringify(sy.inflight));

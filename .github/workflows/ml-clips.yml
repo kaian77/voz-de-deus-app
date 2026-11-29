@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       cmd:
-        description: "probe"
+        description: "probe | chat | report | stock0 | requeue | sync | novideos"
         default: probe
 
 permissions:
