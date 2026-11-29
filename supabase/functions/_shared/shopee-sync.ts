@@ -50,7 +50,7 @@ async function createBundleDeal(token: string, shopId: string, b: { min: number;
   const created = await shopee<{ bundle_deal_id?: number }>(token, shopId, "/api/v2/bundle_deal/add_bundle_deal", {
     body: {
       rule_type: 2, discount_percentage: b.percent, min_amount: b.min,
-      start_time: start, end_time: start + b.days * 86400, name: b.name.slice(0, 25), purchase_limit: 0,
+      start_time: start, end_time: start + b.days * 86400, name: b.name.slice(0, 25), purchase_limit: 1000,
     },
   });
   const id = created?.bundle_deal_id;
