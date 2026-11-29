@@ -12,13 +12,13 @@ const userId = acc.user_id as string;
 const state = async () => (await db.from("social_accounts").select("meta").eq("id", acc.id).single()).data?.meta?.shopee_sync;
 
 // O GitHub não tem as chaves da Shopee: o script só faz o pedido (shopee_sync.request) e o cron das functions executa
-const ask = async (request: "all" | "audit" | "dedupe" | number[]) => {
+const ask = async (request: "all" | "audit" | "dedupe" | "bundle" | number[], extra: Record<string, unknown> = {}) => {
   const { data } = await db.from("social_accounts").select("meta").eq("id", acc.id).single();
   const meta = data?.meta ?? {};
   const cur = meta.shopee_sync ?? { started_at: new Date().toISOString(), total: 0, queue: [], done: [], errors: [], skipped: [] };
   // resultado antigo desses produtos sai, para o teste mostrar só o de agora
   const keep = (x: { id: number }) => !Array.isArray(request) || !request.includes(x.id);
-  const next = { ...cur, request, done: cur.done.filter(keep), errors: cur.errors.filter(keep), skipped: cur.skipped.filter(keep) };
+  const next = { ...cur, ...extra, request, done: cur.done.filter(keep), errors: cur.errors.filter(keep), skipped: cur.skipped.filter(keep) };
   await db.from("social_accounts").update({ meta: { ...meta, shopee_sync: next } }).eq("id", acc.id);
 };
 const wait = (s: number) => new Promise((r) => setTimeout(r, s * 1000));
@@ -64,6 +64,14 @@ if (cmd === "one") {
     }
   }
   if (pending.size) console.log("AINDA NA FILA", [...pending].join(","));
+}
+
+// Oferta Combinada: arg = "mínimo;porcentagem;dias" (padrão 5;10;14 = leve 5, ganhe 10%, por 14 dias; kits ficam fora)
+if (cmd === "bundle") {
+  const [min, percent, days] = (arg || "5;10;14").split(";").map(Number);
+  await ask("bundle", { bundle: { min, percent, days, name: `Leve ${min} ganhe ${percent}%` } });
+  for (let i = 0; i < 18 && (await state()).request; i++) await wait(20);
+  console.log("RESULTADO", JSON.stringify((await state()).bundle, null, 2));
 }
 
 if (cmd === "start") {

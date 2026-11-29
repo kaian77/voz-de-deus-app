@@ -32,10 +32,43 @@ export type ShopeeSync = {
   /** Produto da loja → anúncio da Shopee */
   links?: Record<string, number>;
   /** Pedido para a próxima rodada do cron (scripts sem as chaves da Shopee): "all" = loja inteira, ou alguns produtos */
-  request?: "all" | "audit" | "dedupe" | number[] | null;
+  request?: "all" | "audit" | "dedupe" | "bundle" | number[] | null;
+  /** Oferta Combinada pedida pelo script (scripts/shopee.ts bundle): regra + resultado */
+  bundle?: { min: number; percent: number; days: number; name: string; result?: Record<string, unknown> };
   /** Conferência de anúncios repetidos (mesmo nome) na Shopee */
   audit?: { at: string; total: number; dupes: { name: string; items: { item_id: number; status?: string; created_by_sync: boolean }[] }[] };
 };
+
+/**
+ * Oferta Combinada da Shopee ("leve N, ganhe X%"), com todos os anúncios ativos menos kits/combos/caixa surpresa.
+ * Começa daqui a ~1 h (a Shopee não aceita início imediato) e dura `days` dias.
+ */
+async function createBundleDeal(token: string, shopId: string, b: { min: number; percent: number; days: number; name: string }) {
+  const items = (await shopeeAllItems(token, shopId)).filter((i) => i.item_status === "NORMAL");
+  const chosen = items.filter((i) => !/\b(kit|combo|caixa|surpresa)\b/i.test(i.item_name));
+  const start = Math.floor(Date.now() / 1000) + 65 * 60;
+  const created = await shopee<{ bundle_deal_id?: number }>(token, shopId, "/api/v2/bundle_deal/add_bundle_deal", {
+    body: {
+      rule_type: 2, discount_percentage: b.percent, min_amount: b.min,
+      start_time: start, end_time: start + b.days * 86400, name: b.name.slice(0, 25), purchase_limit: 0,
+    },
+  });
+  const id = created?.bundle_deal_id;
+  if (!id) throw new Error(`a Shopee não devolveu o id da oferta: ${JSON.stringify(created)}`);
+  const failed: unknown[] = [];
+  let added = 0;
+  for (let i = 0; i < chosen.length; i += 50) {
+    const r = await shopee<{ success_list?: unknown[]; failure_list?: unknown[] }>(token, shopId, "/api/v2/bundle_deal/add_bundle_deal_item", {
+      body: { bundle_deal_id: id, item_list: chosen.slice(i, i + 50).map((x) => ({ item_id: x.item_id, status: 1 })) },
+    }).catch((e): { success_list?: unknown[]; failure_list?: unknown[] } => ({ failure_list: [{ batch: i, error: e instanceof Error ? e.message : String(e) }] }));
+    added += r?.success_list?.length ?? 0;
+    failed.push(...(r?.failure_list ?? []));
+  }
+  return {
+    bundle_deal_id: id, starts: new Date(start * 1000).toISOString(), ends: new Date((start + b.days * 86400) * 1000).toISOString(),
+    active: items.length, chosen: chosen.length, skipped_kits: items.length - chosen.length, added, failed: failed.slice(0, 20), failed_count: failed.length,
+  };
+}
 
 /** Nome comparável: sem "| Brax Pins Mania", sem acento, sem pontuação. */
 const key = (s: string) =>
@@ -354,6 +387,18 @@ export async function runShopeeSync(db: SupabaseClient) {
       sync.request = null;
       await saveSync(db, acc.id, sync);
       out.push({ account: acc.id, removed });
+      continue;
+    }
+    if (sync.request === "bundle" && sync.bundle) {
+      try {
+        const token = await shopeeTokenFor(db, acc.id, acc.external_id);
+        sync.bundle.result = await createBundleDeal(token, acc.external_id, sync.bundle);
+      } catch (e) {
+        sync.bundle.result = { error: e instanceof Error ? e.message : String(e) };
+      }
+      sync.request = null;
+      await saveSync(db, acc.id, sync);
+      out.push({ account: acc.id, bundle: sync.bundle.result });
       continue;
     }
     if (sync.request === "audit") {
