@@ -160,6 +160,117 @@ if (Deno.args[0] === "report") {
   }
   Deno.exit(0);
 }
+if (Deno.args[0] === "kits") {
+  // Kits de 4 pins só no Mercado Livre (R$ 89,90, frete grátis), com foto montada a partir das fotos de fundo branco dos pins,
+  // e teste de preço R$ 79,90 (frete grátis) em 3 kits parados de R$ 65. Não cria de novo um kit que já existe.
+  const { Image } = await import("npm:imagescript@1.3.0");
+  const seller = acc.external_id;
+  const get = async (path: string) => {
+    const r = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  };
+  const send = async (method: string, path: string, body: unknown) => {
+    const r = await fetch(`${API}${path}`, { method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  };
+  const ids: string[] = [];
+  for (let off = 0; off < 1000; off += 100) {
+    const r = await get(`/users/${seller}/items/search?status=active&limit=100&offset=${off}`);
+    const res = r.body.results ?? [];
+    ids.push(...res);
+    if (res.length < 100) break;
+  }
+  // deno-lint-ignore no-explicit-any
+  const items: any[] = [];
+  for (const id of ids) {
+    const r = await get(`/items/${id}?attributes=id,title,family_name,price,pictures,variations`);
+    if (r.status === 200) items.push(r.body);
+  }
+  const name = (i: { title?: string; family_name?: string }) => norm(i.family_name || i.title || "");
+  const single = items.filter((i) => !/^\s*(kit|combo|pin\/kit)\b/.test(name(i)) && !/\bkit\b/.test(name(i)));
+  const find = (key: string) => single.find((i) => name(i).includes(key));
+
+  const KITS = [
+    { title: "Kit 4 Pins Zé Gotinha Mais Vendidos Metal Esmaltado", tag: "mais vendidos", model: "Mais Vendidos",
+      keys: ["presidente", "saude indigena", "cangaceiro", "pernambuco"] },
+    { title: "Kit 4 Pins Saúde Da Mulher Zé Gotinha Metal Esmaltado", tag: "saude da mulher zé", model: "Saúde Da Mulher",
+      keys: ["saude da mulher", "amamentacao", "gravidinha", "vacinadora"] },
+    { title: "Kit 4 Pins Fé E Brasil Zé Gotinha Metal Esmaltado", tag: "fe e brasil", model: "Fé E Brasil",
+      keys: ["nossa senhora aparecida", "ze brasil", "presidente", "o sus e nosso"] },
+  ];
+  const TEMPLATE = "MLB7575044444"; // Kit Pins Vacinação SUS: kit no ar com frete grátis
+  const tpl = (await get(`/items/${TEMPLATE}?include_attributes=all`)).body;
+  const OWN = new Set(["SELLER_SKU", "GTIN", "MODEL", "ALPHANUMERIC_MODEL", "LINE", "CHARACTER", "COLOR", "PATTERN_NAME", "SALE_FORMAT", "UNITS_PER_PACK"]);
+  // deno-lint-ignore no-explicit-any
+  const baseAttrs = (tpl.attributes ?? []).filter((a: any) => !OWN.has(a.id) && (a.value_id || a.value_name))
+    // deno-lint-ignore no-explicit-any
+    .map((a: any) => (a.value_name ? { id: a.id, value_name: a.value_name } : { id: a.id, value_id: a.value_id }));
+  const upload = async (bytes: Uint8Array, file: string) => {
+    const form = new FormData();
+    form.append("file", new Blob([new Uint8Array(bytes)], { type: "image/jpeg" }), file);
+    const r = await fetch(`${API}/pictures/items/upload`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+    const d = await r.json().catch(() => ({}));
+    if (!d.id) throw new Error(`foto: ${JSON.stringify(d).slice(0, 200)}`);
+    return d.id as string;
+  };
+  const picUrl = (i: { pictures?: { secure_url?: string; url?: string }[] }) => i.pictures?.[0]?.secure_url ?? i.pictures?.[0]?.url;
+
+  for (const kit of KITS) {
+    console.log(`\n### ${kit.title}`);
+    if (items.some((i) => name(i).includes(norm(kit.tag)) && /\bkit 4\b/.test(name(i)))) { console.log("já existe, pulei"); continue; }
+    const parts = kit.keys.map(find);
+    const missing = kit.keys.filter((_, k) => !parts[k]);
+    if (missing.length) { console.log("NÃO ACHEI", missing.join(", ")); continue; }
+    for (const p of parts) console.log("  pin", p.id, p.family_name || p.title);
+    // Foto principal: os 4 pins em 2x2 num fundo branco 1200x1200
+    const canvas = new Image(1200, 1200).fill(0xffffffff);
+    const urls: string[] = [];
+    for (const [k, p] of parts.entries()) {
+      const url = picUrl(p) ?? "";
+      urls.push(url);
+      const img = await Image.decode(new Uint8Array(await (await fetch(url)).arrayBuffer()));
+      const s = Math.min(560 / img.width, 560 / img.height);
+      img.resize(Math.round(img.width * s), Math.round(img.height * s));
+      const cx = (k % 2) * 600 + 300, cy = Math.floor(k / 2) * 600 + 300;
+      canvas.composite(img, Math.round(cx - img.width / 2), Math.round(cy - img.height / 2));
+    }
+    const cover = await upload(await canvas.encodeJPEG(90), "kit.jpg");
+    const pictures = [{ id: cover }, ...urls.map((u) => ({ source: u }))];
+    const attributes = [...baseAttrs, { id: "SALE_FORMAT", value_name: "Kit" }, { id: "UNITS_PER_PACK", value_name: "4" },
+      { id: "MODEL", value_name: kit.model }, { id: "COLOR", value_name: "Multicolorido" }];
+    const body: Record<string, unknown> = {
+      title: kit.title, category_id: tpl.category_id, price: 89.9, currency_id: "BRL", available_quantity: 50,
+      buying_mode: "buy_it_now", condition: "new", listing_type_id: tpl.listing_type_id, pictures, attributes,
+      // deno-lint-ignore no-explicit-any
+      sale_terms: (tpl.sale_terms ?? []).filter((t: any) => t.id !== "MANUFACTURING_TIME")
+        // deno-lint-ignore no-explicit-any
+        .map((t: any) => (t.value_id ? { id: t.id, value_id: t.value_id } : { id: t.id, value_name: t.value_name })),
+      shipping: { mode: tpl.shipping?.mode ?? "me2", local_pick_up: false, free_shipping: true },
+    };
+    let r = await send("POST", "/items", body);
+    if (r.status >= 300 && /family_name/i.test(JSON.stringify(r.body))) {
+      const { title: _t, ...rest } = body;
+      r = await send("POST", "/items", { ...rest, family_name: kit.title });
+    }
+    if (r.status >= 300) { console.log("ERRO", r.status, JSON.stringify(r.body).slice(0, 800)); continue; }
+    const pinsList = parts.map((p) => `• ${p.family_name || p.title}`).join("\n");
+    const desc = `${kit.title}\n\nVocê leva 4 pins de metal esmaltado:\n${pinsList}\n\nPins colecionáveis da Brax Pins Mania, com fecho de borboleta, ideais para jaleco, crachá, mochila e bolsa. Enviados em cartelinha personalizada.\n\nFrete grátis.`;
+    const d = await send("POST", `/items/${r.body.id}/description`, { plain_text: desc });
+    console.log("CRIADO", r.body.id, r.body.status, r.body.permalink, "descrição:", d.status);
+  }
+
+  console.log("\n### Teste R$ 79,90 com frete grátis");
+  for (const id of ["MLB5174870189", "MLB7575027528", "MLB5173321483"]) {
+    const it = (await get(`/items/${id}?attributes=id,title,price,variations`)).body;
+    const body = it.variations?.length
+      // deno-lint-ignore no-explicit-any
+      ? { variations: it.variations.map((v: any) => ({ id: v.id, price: 79.9 })) }
+      : { price: 79.9 };
+    const r = await send("PUT", `/items/${id}`, body);
+    console.log(id, it.price, "→", r.status === 200 ? r.body.price : `ERRO ${r.status} ${JSON.stringify(r.body).slice(0, 300)}`, it.title);
+  }
+  Deno.exit(0);
+}
 if (Deno.args[0] === "sync") {
   const sy = acc.meta?.ml_sync;
   console.log("total", sy.total, "fila", sy.queue.length, "feitos", sy.done.length, "únicos", new Set(sy.done.map((d: { id: number }) => d.id)).size, "inflight", JSON.stringify(sy.inflight));
