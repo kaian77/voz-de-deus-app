@@ -25,7 +25,7 @@ Leia só este arquivo para mexer no atendimento automático do WhatsApp e do Ins
 - IA desligada (conversa tratada à mão, não responder): Instagram lurdiyear (03ce50ef-…), revendedora Lory (3b21ea23-…).
 
 ## Regras fixas do dono
-- Número da loja **só responde**, nunca puxa conversa nem prospecta.
+- Número da loja **só responde**, nunca puxa conversa nem prospecta. Única exceção: 1 mensagem de carrinho abandonado (ver abaixo).
 - Prospecção só de conta WAHA marcada `meta.brand = 'paginaspro'` (`_shared/prospect.ts`).
 - Resposta tem que parecer humana (nada de cara de IA).
 - Pedido: pede o número do pedido. Loja física / pontos de retirada que não estão no conhecimento, troca e defeito → manda para a chefe (handoff).
@@ -55,6 +55,15 @@ Leia só este arquivo para mexer no atendimento automático do WhatsApp e do Ins
 - **Automação por post** (`auto-link.ts`, cron a cada 5 min): post novo no IG → acha o produto (`options.product` ou IA pela legenda/foto) e cria automação só daquele post com a palavra da legenda e o link no direct. Liga/desliga: `brand_settings.auto_post_link`.
 - Automações de comentário: ferramentas MCP `list_automations`/`upsert_automation`/`delete_automation`. Contas da PáginasPro ficam fora.
 - **"Enviar todos" (prospecção)** (`SendAll.tsx`; cron `runProspectSends` em `_shared/prospect.ts`): até 30 leads na fila (`leads.send_after` 4–9 min aleatório, `send_text` com `{saudacao}`), 1 por vez pelo WAHA da PáginasPro, seg–sáb 8h–20h, mínimo 3 min entre envios, máx. 30/24 h. Número sem WhatsApp vira "Não fechou". 3 erros em 30 min ou nenhum WAHA = pausa + aviso. Sem WAHA = 1 a 1 pelo wa.me. Ainda não há número da PáginasPro conectado.
+
+## Carrinho abandonado do site (30/11/2026)
+- `_shared/cart-recovery.ts` (`runCartRecovery`, cron a cada 10 min, 9h–21h de Brasília; tabela `cart_recovery`; liga/desliga `brand_settings.cart_recovery`).
+- 2 h depois do abandono (`/checkouts` da Nuvemshop): cupom VOLTAxxxxx só daquele carrinho, aplicado nele (`/checkouts/{id}/coupons`), 1 uso, vale 15 dias, não acumula.
+  - Primeira compra (nenhum pedido pago com o e-mail; cupom com `first_consumer_purchase`): 20% a partir de R$ 100, 10% abaixo.
+  - Já é cliente: 10% em qualquer valor.
+- Avisa por e-mail (Resend) e com **uma** mensagem no WhatsApp da loja, explicando as regras (validade, uso único, não acumula) e "responda SAIR". **Exceção autorizada pelo dono** à regra "o número da loja só responde". Quem respondeu SAIR não recebe mais.
+- 24 h depois, se o cupom não foi usado: 2º e-mail com a data de validade. Cupom usado = `recovered_at`.
+- Um cupom por cliente (e-mail ou celular) a cada 30 dias.
 
 ## Opções avaliadas (não feitas)
 - **2º número (pessoal/PáginasPro)**: WAHA Core só aceita 1 sessão. Caminhos: 2º serviço no Render pago (~US$ 7/mês) ou OpenWA (vários números grátis, mas pesado — um navegador por número — e "roda local" exige PC ligado). Mesmo risco de banimento (não oficial).
