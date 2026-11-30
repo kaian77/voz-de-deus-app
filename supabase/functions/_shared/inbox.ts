@@ -357,6 +357,8 @@ export async function draftReply(db: SupabaseClient, conversation: any) {
   const store = await storeFor(db, conversation.user_id).catch(() => null);
   // Links de produto que a busca devolveu nesta resposta: a IA só pode mandar produto que a loja tem de verdade
   const found = new Set<string>();
+  // Links de produto escritos pelo dono na base de conhecimento também valem (ex.: presidente/Lula, 30/11/2026)
+  for (const u of String(settings?.agent_knowledge ?? "").match(/https?:\/\/[^\s"')]+/g) ?? []) found.add(normUrl(u));
   const contactPhone = conversation.channel === "whatsapp" ? String(conversation.contact_id).split("@")[0] : null;
   const tools = storeTools(store, contactPhone).map((t) => t.name !== "buscar_produtos" ? t : {
     ...t,
