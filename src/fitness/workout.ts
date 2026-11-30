@@ -6,6 +6,7 @@ import { BONES, loadPose, Smoother, type Pt } from "./pose";
 import { audio, beep, numberWord, recDest, say, setVoice } from "./voice";
 import { Recorder, recordings, extOf } from "./rec";
 import { drawTonhao, intro, TONHAO } from "./tonhao";
+import { drawParafusoBust, type Mood } from "./parafuso";
 import { saveWorkout } from "./cloud";
 import { metOf, preloadArt } from "./exart";
 
@@ -189,7 +190,7 @@ export async function startWorkout(o: WorkoutOpts) {
     }
   }
 
-  /** Errou 3 seguidas: o Tonhão dá risada e a série volta do zero. */
+  /** Errou 3 seguidas: o Parafuso dá risada e a série volta do zero. */
   function laughReset() {
     miss = 0;
     reps = 0; good = 0;
@@ -347,6 +348,17 @@ export async function startWorkout(o: WorkoutOpts) {
     return out;
   }
 
+  /** Cara do Parafuso agora: zoando na risada, sério na correção, orgulhoso na repetição boa. */
+  function robotMood(): Mood {
+    const now = Date.now();
+    if (now < laughUntil) return "deboche";
+    if (unseenSince && now - unseenSince > 1500) return "surpreso";
+    if (feedback && feedbackBad && now - feedbackAt < 2600) return "serio";
+    if (now - flash < 1100) return "orgulhoso";
+    return "neutro";
+  }
+  const robotTalking = () => Date.now() < laughUntil || (typeof speechSynthesis !== "undefined" && speechSynthesis.speaking);
+
   function drawHud(W: number, H: number) {
     const u = Math.min(W, H) / 100; // unidade
     const it = item(), inf = info();
@@ -382,11 +394,17 @@ export async function startWorkout(o: WorkoutOpts) {
       }
     }
 
-    // Tonhão no canto mostrando o jeito certo quando você erra
+    // Parafuso no canto de cima, reagindo ao treino (entra na gravação)
+    if (phase === "work" && prefs.robot) {
+      const bw = u * 20;
+      drawParafusoBust(g, W - bw - u * 3, u * 2, bw, { mood: robotMood(), talking: robotTalking(), time: performance.now() / 1000 });
+    }
+
+    // Parafuso no canto mostrando o jeito certo quando você erra
     if (phase === "work" && Date.now() < pipUntil) {
       const S = Math.min(W, H) * 0.34;
       const px = W - S - u * 4, py = u * 50;
-      drawTonhao(g, it.ex, { time: performance.now() / 1000, x: px, y: py, size: S, bg: true });
+      drawTonhao(g, it.ex, { time: performance.now() / 1000, x: px, y: py, size: S, bg: true, mood: Date.now() < laughUntil ? "deboche" : "serio", talking: robotTalking() });
       rr(px, py - u * 6.5, S, u * 6, u * 2); g.fillStyle = LIME; g.fill();
       const laughing = Date.now() < laughUntil;
       if (laughing) { rr(px, py - u * 6.5, S, u * 6, u * 2); g.fillStyle = RED; g.fill(); }
@@ -416,7 +434,7 @@ export async function startWorkout(o: WorkoutOpts) {
       text(phase === "rest" ? "DESCANSO" : demo ? `O ${TONHAO.toUpperCase()} MOSTRA COMO FAZ` : "PREPARE-SE", W / 2, u * 31, u * (demo ? 4.6 : 6), LIME, "center", 900);
       const S = Math.min(W * 0.7, H * (demo ? 0.34 : 0.26));
       const fy = u * 36;
-      drawTonhao(g, nx.ex, { time: performance.now() / 1000, x: W / 2 - S / 2, y: fy, size: S, bg: true });
+      drawTonhao(g, nx.ex, { time: performance.now() / 1000, x: W / 2 - S / 2, y: fy, size: S, bg: true, talking: robotTalking() });
       let y = fy + S + u * 18;
       const mm = phase === "rest" && left >= 60 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : String(left);
       text(mm, W / 2, y, u * 18, "#fff", "center", 900);
