@@ -42,7 +42,15 @@ for (const a of brax.filter((a) => a.meta?.provider === "waha")) {
   const { data: tok } = await db.from("account_tokens").select("access_token").eq("account_id", a.id).maybeSingle();
   const base = String(a.meta.base_url).replace(/\/$/, ""), s = a.meta.session;
   const h = { ...(tok?.access_token ? { "X-Api-Key": tok.access_token } : {}) };
-  const get = async (p: string) => { const r = await fetch(base + p, { headers: h }); if (!r.ok) throw new Error(`${r.status} ${p} ${(await r.text()).slice(0, 200)}`); return r.json(); };
+  const get = async (p: string) => {
+    for (let t = 0; ; t++) {
+      const r = await fetch(base + p, { headers: h });
+      if (r.ok) return r.json();
+      const body = (await r.text()).slice(0, 200);
+      if (r.status >= 500 && t < 4) { await new Promise((ok) => setTimeout(ok, 3000 * (t + 1))); continue; }
+      throw new Error(`${r.status} ${p} ${body}`);
+    }
+  };
   let list: any[] = [];
   for (let off = 0; ; off += 100) {
     const pg = await get(`/api/${s}/chats?limit=100&offset=${off}&sortBy=conversationTimestamp&sortOrder=desc`).catch((e) => { console.log("WAHA chats:", e.message); return []; });
@@ -52,11 +60,13 @@ for (const a of brax.filter((a) => a.meta?.provider === "waha")) {
   }
   list = list.filter((c) => String(c.id?._serialized ?? c.id).match(/@(c\.us|s\.whatsapp\.net|lid)$/));
   console.log("WAHA: chats", list.length);
-  let n = 0;
+  let n = 0, fail = 0, okc = 0;
   for (const c of list) {
     const id = String(c.id?._serialized ?? c.id);
     if (c.conversationTimestamp && c.conversationTimestamp < fromTs) continue;
-    const ms: any[] = await get(`/api/${s}/chats/${encodeURIComponent(id)}/messages?limit=1000&downloadMedia=false&filter.timestamp.gte=${fromTs}`).catch((e) => { if (n++ < 3) console.log("WAHA msgs:", e.message); return []; });
+    const ms: any[] = await get(`/api/${s}/chats/${encodeURIComponent(id)}/messages?limit=400&downloadMedia=false&filter.timestamp.gte=${fromTs}`).catch((e) => { if (n++ < 3) console.log("WAHA msgs:", e.message); fail++; return null; }) ?? [];
+    if (ms.length) okc++;
+    await new Promise((ok) => setTimeout(ok, 300));
     let phone = id.split("@")[0];
     if (id.endsWith("@lid")) { const r = await get(`/api/${s}/lids/${encodeURIComponent(id)}`).catch(() => null); if (r?.pn) phone = String(r.pn).split("@")[0]; }
     for (const m of ms) {
@@ -65,6 +75,7 @@ for (const a of brax.filter((a) => a.meta?.provider === "waha")) {
       add(phone, c.name ?? "", { at: new Date(m.timestamp * 1000).toISOString(), from: m.fromMe ? "loja" : "cliente", text: t }, "waha");
     }
   }
+  console.log("WAHA: chats com mensagens", okc, "falharam", fail);
 }
 
 // 3) Filtra quem falou de Pix e guarda o trecho
@@ -83,3 +94,5 @@ for (const [k, c] of chats) {
 out.sort((a, b) => a.trecho[0].localeCompare(b.trecho[0]));
 await Deno.writeTextFile("wa-pix.json", JSON.stringify({ from: FROM, chats_total: chats.size, com_pix: out.length, conversas: out }, null, 1));
 console.log("conversas com Pix:", out.length, "de", chats.size);
+console.log("=====JSON=====");
+console.log(JSON.stringify(out));
