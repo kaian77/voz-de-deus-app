@@ -1,5 +1,5 @@
 -- Recuperação de carrinho abandonado do site (Nuvemshop): 2 h depois do abandono cria um cupom só daquele carrinho
--- (primeira compra: 20% a partir de R$ 100, 10% abaixo; cliente: 10%; 1 uso, 15 dias, não acumula), aplica no carrinho e
+-- (primeira compra: 20% a partir de R$ 100, 10% abaixo; cliente: 10%; 1 uso, 15 dias, acumula com as promoções), aplica no carrinho e
 -- avisa por e-mail + 1 mensagem no WhatsApp; 24 h depois, 2º e-mail. Um cupom por cliente a cada 30 dias.
 -- (_shared/cart-recovery.ts, cron publish-scheduled)
 -- O deploy roda todas as migrations de novo: tudo aqui é idempotente.

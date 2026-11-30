@@ -1,5 +1,5 @@
 // Recuperação de carrinho abandonado do site (Nuvemshop), a cada 10 min no cron, das 9h às 21h de Brasília:
-// - 2 h depois do abandono: cupom só daquele carrinho (1 uso; vale 15 dias; não acumula). Primeira compra (nenhum pedido
+// - 2 h depois do abandono: cupom só daquele carrinho (1 uso; vale 15 dias; acumula com as promoções). Primeira compra (nenhum pedido
 //   pago com o e-mail; o cupom sai com "só primeira compra" na Nuvemshop): 20% a partir de R$ 100, 10% abaixo.
 //   Quem já é cliente: 10% em qualquer valor (pedido do dono em 30/11/2026).
 //   aplicado no próprio carrinho, + e-mail (Resend) + UMA mensagem no WhatsApp da loja (autorizada pelo dono em 30/11/2026,
@@ -66,7 +66,7 @@ function emailHtml(p: { first: string; percent: number; coupon: string; url: str
     ? `Seu carrinho continua guardado e o cupom de <b>${p.percent}%</b> ainda vale até <b>${p.until}</b>. Depois disso ele expira.`
     : `Vimos que você não finalizou a compra. Para fechar seu pedido, liberamos um desconto de <b>${p.percent}%</b>${p.newbie ? " na sua primeira compra no site" : " para você, que já é nosso cliente"}. Ele já está aplicado no seu carrinho.`;
   const rules = noCoupon ? "" : `<p style="margin:0 0 20px;font-size:13px;line-height:1.6;color:#555555;background:#f7f7f7;border-radius:8px;padding:12px 14px">
-<b>Como funciona o cupom:</b><br>• Vale até <b>${p.until}</b> (15 dias).<br>• Pode ser usado <b>uma única vez</b>, só por você.<br>${p.newbie ? "• Válido só para a <b>primeira compra</b> no site.<br>" : ""}• Não acumula com outros cupons.${p.percent === 20 ? "<br>• Os 20% valem para compras a partir de R$ 100." : ""}</p>`;
+<b>Como funciona o cupom:</b><br>• Vale até <b>${p.until}</b> (15 dias).<br>• Pode ser usado <b>uma única vez</b>, só por você.<br>${p.newbie ? "• Válido só para a <b>primeira compra</b> no site.<br>" : ""}• Pode ser usado junto com as promoções da loja.${p.percent === 20 ? "<br>• Os 20% valem para compras a partir de R$ 100." : ""}</p>`;
   return `<!doctype html><html><body style="margin:0;background:#f4f1ea;font-family:Arial,Helvetica,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden">
@@ -157,7 +157,7 @@ export async function runCartRecovery(db: SupabaseClient) {
         method: "POST",
         body: {
           code: coupon, type: "percentage", value: percent.toFixed(2), valid: true, max_uses: 1, end_date: end,
-          first_consumer_purchase: newbie, combines_with_other_discounts: false, ...(percent === 20 ? { min_price: 100 } : {}),
+          first_consumer_purchase: newbie, combines_with_other_discounts: true, ...(percent === 20 ? { min_price: 100 } : {}),
         },
       }).catch((e) => { errs.push(`cupom: ${e instanceof Error ? e.message : e}`); return null; });
       if (!created?.id) {
@@ -177,7 +177,7 @@ export async function runCartRecovery(db: SupabaseClient) {
       if (phone && !(await optedOut(db, u.user_id, phone))) {
         const text = `Oi${first ? `, ${first}` : ""}! Aqui é da Brax Pins Mania 😊 Vi que você deixou ${itemsLine(c)} no carrinho do site e não finalizou.\n\n` +
           `Para fechar seu pedido, liberamos *${percent}% de desconto*${newbie ? " na sua primeira compra" : " pra você, que já é nosso cliente"}: cupom *${coupon}* (já está aplicado no seu carrinho).\n\n` +
-          `• Vale até ${until} (15 dias)\n• Pode ser usado uma única vez, só por você${newbie ? "\n• Só para a primeira compra no site" : ""}\n• Não acumula com outros cupons` +
+          `• Vale até ${until} (15 dias)\n• Pode ser usado uma única vez, só por você${newbie ? "\n• Só para a primeira compra no site" : ""}\n• Pode ser usado junto com as promoções da loja` +
           `${percent === 20 ? "\n• Os 20% valem para compras a partir de R$ 100" : ""}\n\nÉ só finalizar aqui: ${url}\n\n` +
           `Se preferir não receber esse tipo de mensagem, é só responder SAIR.`;
         await sendWhatsAppTo(db, u.user_id, phone, text)
