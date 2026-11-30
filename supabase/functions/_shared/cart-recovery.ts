@@ -131,8 +131,11 @@ export async function runCartRecovery(db: SupabaseClient) {
       const email = (c.contact_email ?? "").trim().toLowerCase() || null;
       const phone = (c.contact_phone ?? "").replace(/\D/g, "") || null;
       if (!email && !phone) continue;
-      const { data: seen } = await db.from("cart_recovery").select("id").eq("user_id", u.user_id).eq("checkout_id", c.id).maybeSingle();
-      if (seen) continue;
+      const { data: seen } = await db.from("cart_recovery").select("id,coupon_id,error,skipped").eq("user_id", u.user_id).eq("checkout_id", c.id).maybeSingle();
+      // O cupom não saiu (ex.: faltava a permissão de cupons na Nuvemshop): tenta de novo na próxima rodada
+      if (seen && !seen.coupon_id && !seen.skipped && String(seen.error ?? "").startsWith("cupom:")) {
+        await db.from("cart_recovery").delete().eq("id", seen.id);
+      } else if (seen) continue;
       const total = Number(c.total ?? c.subtotal ?? 0);
       const base = { user_id: u.user_id, checkout_id: c.id, name: c.contact_name ?? null, email, phone, total, url: c.abandoned_checkout_url ?? null };
       // Um cupom por cliente a cada 30 dias
