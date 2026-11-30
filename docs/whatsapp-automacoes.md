@@ -61,7 +61,7 @@ Leia só este arquivo para mexer no atendimento automático do WhatsApp e do Ins
 - 2 h depois do abandono (`/checkouts` da Nuvemshop): cupom VOLTAxxxxx só daquele carrinho, aplicado nele (`/checkouts/{id}/coupons`), 1 uso, vale 15 dias, pode ser usado junto com as promoções da loja.
   - Primeira compra (nenhum pedido pago com o e-mail; cupom com `first_consumer_purchase`): 20% a partir de R$ 100, 10% abaixo.
   - Já é cliente: 10% em qualquer valor.
-- Avisa por e-mail (Resend) e com **uma** mensagem no WhatsApp da loja, explicando as regras (validade, uso único, junto com as promoções) e "responda SAIR". **Exceção autorizada pelo dono** à regra "o número da loja só responde". Quem respondeu SAIR não recebe mais.
+- Avisa por e-mail (Resend) e com **uma** mensagem no WhatsApp da loja, explicando as regras (validade, uso único; o cupom acumula com as promoções da loja, mas isso não é dito ao cliente) e "responda SAIR". **Exceção autorizada pelo dono** à regra "o número da loja só responde". Quem respondeu SAIR não recebe mais.
 - 24 h depois, se o cupom não foi usado: 2º e-mail com a data de validade. Cupom usado = `recovered_at`.
 - Um cupom por cliente (e-mail ou celular) a cada 30 dias.
 
