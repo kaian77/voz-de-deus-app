@@ -15,6 +15,7 @@ Leia só este arquivo para mexer no atendimento automático do WhatsApp e do Ins
 ## Casos corrigidos
 - 16/11/2026 — Lory (revendedora) perguntou "guardou os meus?" e a IA mandou link de produto. Correção: trava de conversa continuada (2 h) + regra "ENTENDA ANTES DE RESPONDER"; IA desligada na conversa dela.
 - 25/11/2026 — Cliente no WhatsApp disse que comprou presencial ("aqui presencial ontem") e a IA respondeu que ia "chamar alguém da equipe pra confirmar esse pedido"; ela já tinha retirado na hora. Correção: seção "COMPRA PRESENCIAL" no `agent_instructions` — compra presencial não é pedido do site (nada de número de pedido/rastreio); só contar que comprou, agradecer ou mandar foto = não responde (ignore); problema com a compra presencial = handoff calado; só responde pergunta clara de produto/compra nova. O handoff também não diz mais "chamar alguém da equipe".
+- 30/11/2026 — Cliente perguntou do "Zé Gotinha do Lula" e a IA disse que não tinha no catálogo (a busca não achou). Correção: bloco "PRESIDENTE / LULA" no `agent_knowledge` — pergunta sobre presidente/Lula/política = manda sempre os 2 links (Zé Gotinha Presidente + Lula é Tetra); e a trava de link em `inbox.ts` agora aceita links de produto escritos na base de conhecimento.
 
 ## Estado atual (23/11/2026)
 - WhatsApp da loja conectado: 556195175906 ("Brax pins mania"), pelo WAHA no **Render** grátis: serviço `waha:gows`, https://waha-gows-0d5r.onrender.com, sessão `default`, motor GOWS. Roda 24 h na nuvem (não precisa do PC do dono). `wahaKeepAlive` no cron pinga e religa a sessão. Se a sessão cair (FAILED), o dono escaneia o QR de novo no painel do WAHA (chave = `WAHA_API_KEY` nas variáveis do serviço no Render).
@@ -36,7 +37,7 @@ Leia só este arquivo para mexer no atendimento automático do WhatsApp e do Ins
 - **Agente de DM** (`inbox.ts` `autoReply` → `draftReply` → `runAgent` em `claude.ts`). Ferramentas da Nuvemshop (`storeTools`): buscar_produtos, info_loja, cupons_ativos, consultar_pedido.
   - Responde uma vez só a mensagens seguidas.
   - Instagram: só dúvidas de produto/compra/pedido. Menção em story, post compartilhado, sem texto, cumprimento solto, elogio e assunto fora de compra = `ignore`. Dúvida que não sabe = handoff calado (needs_human, sem mensagem).
-  - Produto: só manda link se `buscar_produtos` achou exatamente o pedido. Trava no código: link `/produtos/` que a busca não devolveu bloqueia a resposta.
+  - Produto: só manda link se `buscar_produtos` achou exatamente o pedido. Trava no código: link `/produtos/` que a busca não devolveu (nem está no `agent_knowledge`) bloqueia a resposta. Produto fixo por assunto (ex.: presidente/Lula) = escreva os links no `agent_knowledge`.
   - Pedido: pede só o número. No WhatsApp, celular da conversa igual ao da compra (últimos 8 dígitos; `orderSummary` traz `phone`) confirma o comprador; senão pede e-mail ou nome completo.
   - Handoff: aviso no celular + `alertBoss()` manda pelo WhatsApp da loja um resumo (quem, canal, motivo, últimas mensagens) para `handoff_phone`. Mensagem ao cliente = `agent_handoff_message` ("Vou ver isso aqui rapidinho e já te retorno 😊").
   - Não responde mensagens vindas de `handoff_phone` nem `sale_alert_phone`.
