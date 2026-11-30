@@ -31,9 +31,12 @@ type Checkout = {
   products?: { name?: unknown; quantity?: number; image?: { src?: string } }[];
 };
 
-function code() {
+/** Cupom com o nome do cliente: ANA20KT (nome + % + 2 letras sorteadas); sem nome, VOLTA + 5 sorteados. */
+function code(name: string, percent: number) {
   const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  return "VOLTA" + Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) => abc[b % abc.length]).join("");
+  const rand = (n: number, set = abc) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => set[b % set.length]).join("");
+  const first = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 10);
+  return first.length >= 2 ? `${first}${percent}${rand(2, "ABCDEFGHJKLMNPQRSTUVWXYZ")}` : `VOLTA${rand(5)}`; // só letras depois da %: JOAO20KT, não JOAO2046
 }
 
 function itemsLine(c: Checkout) {
@@ -146,20 +149,30 @@ export async function runCartRecovery(db: SupabaseClient) {
       const url = c.abandoned_checkout_url ?? "https://braxpinsmania.com.br";
       const newbie = !(await boughtBefore(store.token, store.storeId, email));
       const percent = newbie && total >= 100 ? 20 : 10;
-      const coupon = code();
+      let coupon = code(first, percent);
       // A linha entra antes de tudo: se a rodada cair no meio, o mesmo carrinho não recebe duas vezes
       const { data: row, error: insErr } = await db.from("cart_recovery").insert({ ...base, percent, coupon_code: coupon }).select("id").single();
       if (insErr || !row) continue;
       const errs: string[] = [];
       const end = new Date(Date.now() - 3 * H + VALID_DAYS * 24 * H).toISOString().slice(0, 10);
       const until = dayBR(end);
-      const created = await ns<{ id: number }>(store.token, store.storeId, "coupons", {
+      const createCoupon = () => ns<{ id: number }>(store.token, store.storeId, "coupons", {
         method: "POST",
         body: {
           code: coupon, type: "percentage", value: percent.toFixed(2), valid: true, max_uses: 1, end_date: end,
           first_consumer_purchase: newbie, combines_with_other_discounts: true, ...(percent === 20 ? { min_price: 100 } : {}),
         },
-      }).catch((e) => { errs.push(`cupom: ${e instanceof Error ? e.message : e}`); return null; });
+      });
+      // Código repetido (raro: mesmo nome e mesmo sorteio): tenta outro
+      let created: { id: number } | null = null;
+      for (let k = 0; k < 3 && !created; k++) {
+        created = await createCoupon().catch((e) => {
+          if (k === 2) errs.push(`cupom: ${e instanceof Error ? e.message : e}`);
+          coupon = code(first, percent);
+          return null;
+        });
+      }
+      if (created) await db.from("cart_recovery").update({ coupon_code: coupon }).eq("id", row.id);
       if (!created?.id) {
         await db.from("cart_recovery").update({ error: errs.join(" | "), coupon_code: null }).eq("id", row.id);
         r.errors.push(...errs);
