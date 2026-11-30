@@ -27,6 +27,7 @@ type Checkout = {
   created_at?: string;
   updated_at?: string;
   completed_at?: string | null;
+  checkout_bot_suspect?: boolean;
   products?: { name?: unknown; quantity?: number; image?: { src?: string } }[];
 };
 
@@ -120,7 +121,7 @@ export async function runCartRecovery(db: SupabaseClient) {
     const list = await ns<Checkout[]>(store.token, store.storeId, `checkouts?per_page=100&created_at_min=${encodeURIComponent(since)}`)
       .catch((e) => { r.errors.push(`lista: ${e instanceof Error ? e.message : e}`); return []; });
     for (const c of Array.isArray(list) ? list : []) {
-      if (c.completed_at) continue;
+      if (c.completed_at || c.checkout_bot_suspect) continue; // robô não recebe cupom
       const at = new Date(c.updated_at ?? c.created_at ?? 0).getTime();
       const age = Date.now() - at;
       if (age < 2 * H || age > 48 * H) continue;
