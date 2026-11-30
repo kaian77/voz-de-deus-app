@@ -188,7 +188,7 @@ Pedidos e clientes são só leitura (consultados na hora, sem guardar dados de c
 1. Entre no [Portal de Parceiros da Nuvemshop](https://partners.nuvemshop.com.br) (crie a conta de parceiro com o mesmo e-mail, é grátis) e crie um **aplicativo**.
 2. Configure o app:
    - **URL de redirecionamento**: `https://<ref>.supabase.co/functions/v1/oauth-nuvemshop`
-   - **Permissões (escopos)**: produtos leitura **e escrita**, pedidos e clientes só leitura (`write_products`, `read_orders`, `read_customers`), ler conteúdo/páginas se existir.
+   - **Permissões (escopos)**: produtos leitura **e escrita**, cupons leitura **e escrita** (`write_coupons`, para o cupom do carrinho abandonado), pedidos e clientes só leitura (`write_products`, `read_orders`, `read_customers`), ler conteúdo/páginas se existir.
    - **Webhooks de LGPD** (obrigatórios):
      - Loja removida: `https://<ref>.supabase.co/functions/v1/oauth-nuvemshop?lgpd=store_redact`
      - Apagar dados do cliente: `https://<ref>.supabase.co/functions/v1/oauth-nuvemshop?lgpd=customers_redact`
