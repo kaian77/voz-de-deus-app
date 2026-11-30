@@ -58,7 +58,7 @@ Leia só este arquivo para mexer no atendimento automático do WhatsApp e do Ins
 
 ## Carrinho abandonado do site (30/11/2026)
 - `_shared/cart-recovery.ts` (`runCartRecovery`, cron a cada 10 min, 9h–21h de Brasília; tabela `cart_recovery`; liga/desliga `brand_settings.cart_recovery`).
-- 2 h depois do abandono (`/checkouts` da Nuvemshop): cupom com o nome do cliente (ANA20KT = nome + % + 2 letras; sem nome, VOLTAxxxxx) só daquele carrinho, aplicado nele (`/checkouts/{id}/coupons`), 1 uso, vale 15 dias, pode ser usado junto com as promoções da loja.
+- 2 h depois do abandono (`/checkouts` da Nuvemshop): cupom com o nome do cliente (VOLTA + nome + 3 sorteados, ex.: VOLTAANA7K2; sem nome, VOLTAxxxxx) só daquele carrinho, aplicado nele (`/checkouts/{id}/coupons`), 1 uso, vale 15 dias, pode ser usado junto com as promoções da loja.
   - Primeira compra (nenhum pedido pago com o e-mail; cupom com `first_consumer_purchase`): 20% a partir de R$ 100, 10% abaixo.
   - Já é cliente: 10% em qualquer valor.
 - Avisa por e-mail (Resend) e com **uma** mensagem no WhatsApp da loja, explicando as regras (validade, uso único; o cupom acumula com as promoções da loja, mas isso não é dito ao cliente) e "responda SAIR". **Exceção autorizada pelo dono** à regra "o número da loja só responde". Quem respondeu SAIR não recebe mais.

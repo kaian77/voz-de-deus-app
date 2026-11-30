@@ -31,12 +31,12 @@ type Checkout = {
   products?: { name?: unknown; quantity?: number; image?: { src?: string } }[];
 };
 
-/** Cupom com o nome do cliente: ANA20KT (nome + % + 2 letras sorteadas); sem nome, VOLTA + 5 sorteados. */
-function code(name: string, percent: number) {
+/** Cupom com o nome do cliente: VOLTAANA7K2 (VOLTA + nome + 3 sorteados); sem nome, VOLTA + 5 sorteados. */
+function code(name: string, _percent: number) {
   const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const rand = (n: number, set = abc) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => set[b % set.length]).join("");
-  const first = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 10);
-  return first.length >= 2 ? `${first}${percent}${rand(2, "ABCDEFGHJKLMNPQRSTUVWXYZ")}` : `VOLTA${rand(5)}`; // só letras depois da %: JOAO20KT, não JOAO2046
+  const first = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 8);
+  return first.length >= 2 ? `VOLTA${first}${rand(3)}` : `VOLTA${rand(5)}`;
 }
 
 function itemsLine(c: Checkout) {
