@@ -55,7 +55,7 @@ async function boughtBefore(token: string, storeId: string, email: string | null
     (o.contact_email ?? o.customer?.email ?? "").toLowerCase() === email && ["paid", "authorized"].includes(String(o.payment_status)));
 }
 
-function emailHtml(p: { first: string; percent: number; coupon: string; url: string; products: Checkout["products"]; reminder: boolean; until: string; newbie?: boolean }) {
+export function emailHtml(p: { first: string; percent: number; coupon: string; url: string; products: Checkout["products"]; reminder: boolean; until: string; newbie?: boolean }) {
   const items = (p.products ?? []).slice(0, 6).map((it) => `<tr><td style="padding:6px 0;width:64px">${it.image?.src ? `<img src="${esc(it.image.src)}" width="56" height="56" style="border-radius:8px;object-fit:cover;display:block" alt="">` : ""}</td><td style="padding:6px 10px;font-size:15px;color:#222">${esc(txt(it.name))}${it.quantity && it.quantity > 1 ? ` <span style="color:#777">× ${it.quantity}</span>` : ""}</td></tr>`).join("");
   const noCoupon = !p.coupon;
   const title = noCoupon ? `${p.first ? `${esc(p.first)}, seus` : "Seus"} pins ficaram no carrinho 🛒`
