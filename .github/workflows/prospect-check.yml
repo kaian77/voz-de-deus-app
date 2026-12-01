@@ -1,0 +1,28 @@
+# Diagnóstico só de leitura da prospecção automática (temporário)
+name: "Prospecção: diagnóstico"
+on:
+  push:
+    branches: [prospect-check]
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_NAME: ${{ vars.SUPABASE_PROJECT_NAME || 'supabase-citron-window' }}
+    steps:
+      - name: Consultas
+        run: |
+          set -uo pipefail
+          api() { curl -sS -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" "https://api.supabase.com/v1$1" "${@:2}"; }
+          REF=$(api /projects | jq -r --arg n "$SUPABASE_PROJECT_NAME" '.[] | select(.name == $n) | .id' | head -1)
+          q() { echo "== $1"; api "/projects/$REF/database/query" -X POST -d "$(jq -n --arg q "$2" '{query:$q}')" | jq -c '.[]?' ; }
+          q settings "select prospect_enabled, prospect_per_day from brand_settings"
+          q por_status "select coalesce(prospect_status,'(nenhum)') s, status, count(*) from leads group by 1,2 order by 3 desc"
+          q prontos_para_prospectar "select count(*) from leads where status='new' and prospect_status is null and whatsapp is not null"
+          q sem_whatsapp "select count(*) from leads where status='new' and prospect_status is null and whatsapp is null"
+          q presos_building "select l.id, l.name, l.prospect_at, p.id page, p.auto_status, p.auto_error, p.status from leads l left join landing_pages p on p.id=l.landing_id where l.prospect_status='building'"
+          q ultimas_prospeccoes "select max(prospect_at) ultima, count(*) filter (where prospect_at > now()-interval '7 days') semana from leads"
+          q falhas_recentes "select name, prospect_at, left(prospect_message,160) msg from leads where prospect_status='failed' order by prospect_at desc nulls last limit 8"
+          q fila_paginas "select auto_status, count(*) from landing_pages where lead_id is not null group by 1"
+          q buscas "select created_at, query, place, status, left(coalesce(error,''),120) from lead_searches order by created_at desc limit 8"
+          q prontos_ready "select count(*) from leads where prospect_status='ready'"
