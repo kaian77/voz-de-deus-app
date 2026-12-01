@@ -9,6 +9,7 @@ import { z } from "npm:zod@4";
 import { generateJSON } from "./claude.ts";
 import { clientOffer } from "./mercadopago.ts";
 import { offerFor, systemPrompt } from "./paginaspro-agent.ts";
+import { dispatchRender } from "./product-video.ts";
 
 const SITE = "https://paginaspro.app.br";
 
@@ -102,6 +103,40 @@ export function prospectMessage(lead: Record<string, any>, url: string, theme?: 
 const today = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10) + "T03:00:00Z"; // meia-noite de Brasília
 
 /** Cron: põe a prévia de 1 lead por rodada na fila, até o limite do dia, para cada dono com a prospecção ligada. */
+// Fila de leads vazia → busca nova no Google Maps sozinha (no máximo 1 por dia), girando ramos × regiões do DF
+// e entorno sem repetir o que já foi buscado. Profissional autônomo e região fora do Plano rendem mais (teste de 10/11/2026).
+const AUTO_NICHES = [
+  "nutricionista, psicólogo, fisioterapeuta",
+  "designer de sobrancelhas, manicure, salão de beleza",
+  "dentista, clínica de estética, podólogo",
+  "barbearia, personal trainer, pilates",
+  "fonoaudiólogo, terapeuta ocupacional, psicopedagogo",
+  "advogado, contador, despachante",
+  "veterinário, pet shop, banho e tosa",
+  "maquiadora, lash designer, esteticista",
+];
+const AUTO_PLACES = [
+  "Taguatinga DF", "Ceilândia DF", "Samambaia DF", "Águas Claras DF", "Guará DF", "Sobradinho DF", "Planaltina DF", "Gama DF",
+  "Santa Maria DF", "Recanto das Emas DF", "Vicente Pires DF", "Riacho Fundo DF", "Núcleo Bandeirante DF", "Asa Norte, Brasília DF",
+  "Asa Sul, Brasília DF", "Sudoeste, Brasília DF", "Lago Sul DF", "Valparaíso de Goiás GO", "Luziânia GO", "Cidade Ocidental GO",
+];
+const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+export async function refillLeads(db: SupabaseClient, userId: string) {
+  const { data: recent } = await db.from("lead_searches").select("id").eq("user_id", userId)
+    .or(`status.in.(queued,running),created_at.gte.${new Date(Date.now() - 20 * 3600_000).toISOString()}`).limit(1);
+  if (recent?.length) return null; // já tem busca rodando ou uma de hoje
+  const { data: past } = await db.from("lead_searches").select("query,place").eq("user_id", userId).limit(1000);
+  const done = new Set((past ?? []).map((r) => `${norm(r.query)}|${norm(r.place)}`));
+  for (const place of AUTO_PLACES) for (const query of AUTO_NICHES) {
+    if (done.has(`${norm(query)}|${norm(place)}`)) continue;
+    const { data, error } = await db.from("lead_searches").insert({ user_id: userId, query, place, wanted: 40 }).select("id").single();
+    if (error) throw error;
+    await dispatchRender("leads.yml");
+    return data;
+  }
+  return null; // todas as combinações já foram buscadas
+}
+
 export async function runProspecting(db: SupabaseClient) {
   const { data: owners } = await db.from("brand_settings").select("user_id,prospect_per_day").eq("prospect_enabled", true).limit(5);
   const out = [];
@@ -113,7 +148,7 @@ export async function runProspecting(db: SupabaseClient) {
     if ((done ?? 0) >= (o.prospect_per_day ?? 15)) continue;
     const { data: lead } = await db.from("leads").select("*").eq("user_id", o.user_id).eq("status", "new").is("prospect_status", null)
       .not("whatsapp", "is", null).order("created_at", { ascending: false }).order("reviews", { ascending: false, nullsFirst: false }).limit(1).maybeSingle();
-    if (!lead) continue;
+    if (!lead) { await refillLeads(db, o.user_id).catch((e) => console.error("refillLeads", e)); continue; }
     const { data: claimed } = await db.from("leads").update({ prospect_status: "building", prospect_at: new Date().toISOString() })
       .eq("id", lead.id).is("prospect_status", null).select("id").maybeSingle();
     if (!claimed) continue;
