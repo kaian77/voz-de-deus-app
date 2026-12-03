@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       cmd:
-        description: "peek | stats"
+        description: "peek | stats | top"
         default: stats
 
 permissions:
