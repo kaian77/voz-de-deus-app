@@ -61,6 +61,14 @@
       "destination": "/ofs.html"
     },
     {
+      "source": "/etiquetas",
+      "destination": "/etiquetas/index.html"
+    },
+    {
+      "source": "/etiquetas/",
+      "destination": "/etiquetas/index.html"
+    },
+    {
       "source": "/p/:slug",
       "destination": "/api/landing?slug=:slug"
     },
@@ -264,6 +272,19 @@
         {
           "key": "Strict-Transport-Security",
           "value": "max-age=63072000; includeSubDomains; preload"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/etiquetas(/.*)?",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
         },
         {
           "key": "X-Robots-Tag",
