@@ -67,15 +67,15 @@ export async function postProduct(db: SupabaseClient, userId: string, p: P, when
   const { data: settings } = await db.from("brand_settings").select("*").eq("user_id", userId).maybeSingle();
   const approval = settings?.approval_required ?? true;
   const status = approval ? "pending_approval" : "scheduled";
-  const caption = await productCaption({ ...settings, default_cta: "Comente QUERO que eu te mando o link e o valor no direct 👇" }, { name: p.name, images: [p.image], url: p.url, price: p.price, description: p.description });
-  const base = { user_id: userId, platforms: ["instagram"], status, created_by: "agent", options: { product: { id: p.id, name: p.name, url: p.url, price: p.price }, source: "product_daily" } };
+  const caption = await productCaption({ ...settings, no_price: true, default_cta: "Comente QUERO que eu te mando o link no direct 👇" }, { name: p.name, images: [p.image], url: p.url, description: p.description });
+  const base = { user_id: userId, platforms: ["instagram"], status, created_by: "agent", options: { product: { id: p.id, name: p.name, url: p.url }, source: "product_daily" } };
   const { data: post, error } = await db.from("posts").insert({
     ...base, title: `Produto do dia: ${p.name}`, kind: "image", caption, media: [{ url: p.image, type: "image" }],
     scheduled_at: when.toISOString(), notes: `Produto do dia (feed). ${p.url}`,
   }).select("id").single();
   if (error) throw error;
   const { data: story } = await db.from("posts").insert({
-    ...base, title: `Story: ${p.name}`, kind: "story", caption: `${p.name}${p.price ? ` · ${p.price}` : ""}`, media: [{ url: p.image, type: "image" }],
+    ...base, title: `Story: ${p.name}`, kind: "story", caption: p.name, media: [{ url: p.image, type: "image" }],
     scheduled_at: new Date(when.getTime() + 5 * 60_000).toISOString(), notes: `Produto do dia (story). ${p.url}`,
   }).select("id").single();
   return { post_id: post.id as string, story_id: (story?.id ?? null) as string | null, status };

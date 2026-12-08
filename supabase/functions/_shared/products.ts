@@ -60,7 +60,8 @@ export async function productCaption(settings: any, product: ProductInfo, format
       `Produto novo acabou de chegar na loja: "${product.name}"${product.price ? `, preço ${product.price}` : ""}.\n` +
         `${product.description ? `Descrição da loja: ${product.description.replace(/<[^>]+>/g, " ").slice(0, 800)}\n` : ""}` +
         `${format === "video" ? "A legenda acompanha um vídeo curto (Reels/TikTok) que apresenta o produto.\n" : ""}` +
-        `O link do produto não é clicável na legenda: termine com o CTA "${cta}" (ou variação dele). Serve para Instagram e TikTok.`,
+        `O link do produto não é clicável na legenda: termine com o CTA "${cta}" (ou variação dele). Serve para Instagram e TikTok.` +
+        (settings?.no_price ? "\nNão fale de preço, valor, desconto nem promoção." : ""),
       "low", product.images.slice(0, 3));
     const tags = [...new Set([...(settings?.default_hashtags ?? "").split(/[\s,#]+/), ...r.hashtags])].filter(Boolean).slice(0, 12);
     caption = `${r.caption.trim()}\n\n${tags.map((t) => `#${t.replace(/^#/, "")}`).join(" ")}`;
