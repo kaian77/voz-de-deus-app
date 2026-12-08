@@ -20,7 +20,7 @@ const Match = z.object({
   keyword: z.string().describe("Palavra/frase que a legenda pede para comentar (ex.: 'EU QUERO', 'LINK', 'ROSA'), em minúsculas; vazio se não houver"),
 });
 
-type Product = { id?: number; name: string; url: string };
+type Product = { id?: number; name: string; url: string; price?: string };
 
 /** Palavra que a legenda pede para comentar: "comente EU QUERO", "comenta 'rosa'"... */
 export function ctaKeyword(caption: string) {
@@ -90,7 +90,7 @@ export async function autoLinkPosts(db: SupabaseClient) {
             match_mode: "any",
             media_ids: [m.id],
             reply_variants: REPLIES,
-            dm_message: `Oi {username}! Aqui está o link do ${product.name} 👉 ${product.url}\nEntregamos para todo o Brasil 🚚`,
+            dm_message: `Oi {username}! Aqui está o link do ${product.name}${product.price ? ` (${product.price})` : ""} 👉 ${product.url}\nEntregamos para todo o Brasil 🚚`,
             once_per_user: true,
           });
           created.push(product.name);
