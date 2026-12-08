@@ -26,6 +26,7 @@ import { runAgendaEmails } from "../_shared/agenda.ts";
 import { runFormaReminders } from "../_shared/forma.ts";
 import { runBebeReminders } from "../_shared/bebe.ts";
 import { runCartRecovery } from "../_shared/cart-recovery.ts";
+import { runProductDaily } from "../_shared/product-daily.ts";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 
@@ -96,6 +97,10 @@ Deno.serve(async (req) => {
     const carts = new Date().getUTCMinutes() % 10 === 3
       ? await runCartRecovery(db).catch((e) => [{ error: e instanceof Error ? e.message : String(e) }])
       : undefined;
+    // Produto do dia: post no feed + story às 11h e às 19h de Brasília (a cada 5 min confere o horário)
+    const pdaily = new Date().getUTCMinutes() % 5 === 2
+      ? await runProductDaily(db).catch((e) => [{ error: e instanceof Error ? e.message : String(e) }])
+      : undefined;
     // A cada 2 minutos: aviso de venda no WhatsApp (Mercado Livre, Shopee, site)
     const sales = new Date().getUTCMinutes() % 2 === 1
       ? await runSaleAlerts(db).catch((e) => [{ error: e instanceof Error ? e.message : String(e) }])
@@ -125,7 +130,7 @@ Deno.serve(async (req) => {
     // PáginasPro: prévias pedidas pelo atendente (a IA leva ~1 min; roda em segundo plano)
     const paginaspro = runPaginasproJobs(db).catch((e) => [{ error: e instanceof Error ? e.message : String(e) }]);
     if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(paginaspro);
-    return json({ processed, polled, autolink, videos, aivideos, briefs, digest, daily, autopilot, ppautopilot, cleanup, waha, mlsync, shopeesync, mlnew, sales, reviews, carts, push, mlinbox, agenda, forma, bebe, prospect, outbox });
+    return json({ processed, polled, autolink, videos, aivideos, briefs, digest, daily, autopilot, ppautopilot, cleanup, waha, mlsync, shopeesync, mlnew, sales, reviews, carts, pdaily, push, mlinbox, agenda, forma, bebe, prospect, outbox });
   } catch (err) {
     return handleError(err);
   }
