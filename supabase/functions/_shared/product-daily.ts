@@ -1,12 +1,15 @@
-// Produto do dia (pedido do dono em 08/12/2026): 2 vezes por dia, às 11h e às 19h de Brasília, um produto do site
-// vira post no feed (a melhor foto = capa do produto) + story no Instagram. Gira por todos os produtos publicados com
-// estoque: quem está há mais tempo sem post vem primeiro e, no empate, o mais vendido nos últimos 120 dias.
+// Produto do dia (pedido do dono em 08/12/2026): todo dia 2 posts no feed nos melhores horários do perfil
+// (13h e 19h de Brasília, os que mais engajam nos últimos 50 posts) e 3 stories (manhã 9h, tarde 15h, noite 21h).
+// Feed: gira por todos os produtos publicados com estoque (foto = capa do site); quem está há mais tempo sem post vem
+// primeiro e, no empate, o mais vendido nos últimos 120 dias. Story: produto sorteado, só para movimentar.
 // Liga/desliga: brand_settings.product_daily. Histórico: tabela product_daily. Respeita "Exigir minha aprovação".
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { ns, storeFor, txt } from "./nuvemshop.ts";
 import { productCaption } from "./products.ts";
 
-const SLOTS = [11, 19]; // horas de Brasília
+const FEED = [13, 19]; // horas de Brasília
+const STORY = [9, 15, 21];
+const SLOTS = [...FEED, ...STORY].sort((a, b) => a - b);
 const brt = (d = new Date()) => new Date(d.getTime() - 3 * 3600_000);
 
 // deno-lint-ignore no-explicit-any
@@ -49,12 +52,13 @@ async function salesRank(token: string, storeId: string) {
 }
 
 /** Escolhe o próximo produto: mais tempo sem post primeiro (nunca postado = primeiro), depois o mais vendido. */
-export async function nextProduct(db: SupabaseClient, userId: string) {
+export async function nextProduct(db: SupabaseClient, userId: string, random = false) {
   const store = await storeFor(db, userId);
   if (!store) return null;
   const [items, sold] = await Promise.all([catalog(store.token, store.storeId), salesRank(store.token, store.storeId)]);
   if (!items.length) return null;
-  const { data: hist } = await db.from("product_daily").select("product_id,created_at").eq("user_id", userId).order("created_at", { ascending: false }).limit(2000);
+  if (random) return items[Math.floor(Math.random() * items.length)];
+  const { data: hist } = await db.from("product_daily").select("product_id,created_at").eq("user_id", userId).in("slot", FEED).order("created_at", { ascending: false }).limit(2000);
   const last = new Map<number, string>();
   for (const h of hist ?? []) if (!last.has(Number(h.product_id))) last.set(Number(h.product_id), h.created_at);
   for (const p of items) p.sold = sold.get(p.id) ?? 0;
@@ -62,23 +66,22 @@ export async function nextProduct(db: SupabaseClient, userId: string) {
   return items[0];
 }
 
-/** Cria o post do feed + o story de um produto. */
-export async function postProduct(db: SupabaseClient, userId: string, p: P, when = new Date(Date.now() + 60_000)) {
+/** Cria o post do feed (story = false) ou o story de um produto. */
+export async function postProduct(db: SupabaseClient, userId: string, p: P, story = false, when = new Date(Date.now() + 60_000)) {
   const { data: settings } = await db.from("brand_settings").select("*").eq("user_id", userId).maybeSingle();
   const approval = settings?.approval_required ?? true;
   const status = approval ? "pending_approval" : "scheduled";
+  const base = { user_id: userId, platforms: ["instagram"], status, created_by: "agent", scheduled_at: when.toISOString(), media: [{ url: p.image, type: "image" }], options: { product: { id: p.id, name: p.name, url: p.url }, source: "product_daily" } };
+  if (story) {
+    const { data, error } = await db.from("posts").insert({ ...base, title: `Story: ${p.name}`, kind: "story", caption: p.name, notes: `Story do dia. ${p.url}` }).select("id").single();
+    if (error) throw error;
+    return { post_id: null, story_id: data.id as string, status };
+  }
+  // Sem preço na legenda nem no direct (pedido do dono)
   const caption = await productCaption({ ...settings, no_price: true, default_cta: "Comente QUERO que eu te mando o link no direct 👇" }, { name: p.name, images: [p.image], url: p.url, description: p.description });
-  const base = { user_id: userId, platforms: ["instagram"], status, created_by: "agent", options: { product: { id: p.id, name: p.name, url: p.url }, source: "product_daily" } };
-  const { data: post, error } = await db.from("posts").insert({
-    ...base, title: `Produto do dia: ${p.name}`, kind: "image", caption, media: [{ url: p.image, type: "image" }],
-    scheduled_at: when.toISOString(), notes: `Produto do dia (feed). ${p.url}`,
-  }).select("id").single();
+  const { data, error } = await db.from("posts").insert({ ...base, title: `Produto do dia: ${p.name}`, kind: "image", caption, notes: `Produto do dia (feed). ${p.url}` }).select("id").single();
   if (error) throw error;
-  const { data: story } = await db.from("posts").insert({
-    ...base, title: `Story: ${p.name}`, kind: "story", caption: p.name, media: [{ url: p.image, type: "image" }],
-    scheduled_at: new Date(when.getTime() + 5 * 60_000).toISOString(), notes: `Produto do dia (story). ${p.url}`,
-  }).select("id").single();
-  return { post_id: post.id as string, story_id: (story?.id ?? null) as string | null, status };
+  return { post_id: data.id as string, story_id: null, status };
 }
 
 /** Cron: no horário de cada slot (ou logo depois, se o cron atrasou) posta o produto do slot; um slot por rodada. */
@@ -86,7 +89,7 @@ export async function runProductDaily(db: SupabaseClient) {
   const now = brt();
   const hour = now.getUTCHours();
   const slot = [...SLOTS].reverse().find((h) => hour >= h);
-  if (slot == null || hour > slot + 3) return [];
+  if (slot == null || hour > slot + 2) return [];
   const day = now.toISOString().slice(0, 10);
   const { data: users } = await db.from("brand_settings").select("user_id").eq("product_daily", true);
   const out = [];
@@ -97,9 +100,10 @@ export async function runProductDaily(db: SupabaseClient) {
     const { data: row, error } = await db.from("product_daily").insert({ user_id: u.user_id, day, slot, product_id: 0 }).select("id").single();
     if (error || !row) continue;
     try {
-      const p = await nextProduct(db, u.user_id);
+      const story = STORY.includes(slot);
+      const p = await nextProduct(db, u.user_id, story);
       if (!p) { await db.from("product_daily").delete().eq("id", row.id); continue; }
-      const r = await postProduct(db, u.user_id, p);
+      const r = await postProduct(db, u.user_id, p, story);
       await db.from("product_daily").update({ product_id: p.id, product_name: p.name, post_id: r.post_id, story_id: r.story_id }).eq("id", row.id);
       out.push({ user: u.user_id, product: p.name, ...r });
     } catch (e) {
