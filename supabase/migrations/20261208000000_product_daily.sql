@@ -26,3 +26,10 @@ select user_id, date '2026-12-08', 19, 357191343, 'Pin Zé Gotinha Presidente - 
   '82db377c-dbe1-4171-b895-4303946ec013'::uuid, 'eb50dd1a-0006-407b-8736-eaed97645d76'::uuid
 from public.brand_settings where brand_name = 'Brax Pins Mania'
 on conflict (user_id, day, slot) do nothing;
+
+-- 2º post de hoje (Maria Gotinha Maratonista, postado à mão às 20h) entra como o horário das 13h
+insert into public.product_daily (user_id, day, slot, product_id, product_name, post_id)
+select user_id, date '2026-12-08', 13, 377253430, 'Pin Maria Gotinha Maratonista - Edição Maratona SUS',
+  '14a85755-36f9-47ca-8c7c-3862c7e55aac'::uuid
+from public.brand_settings where brand_name = 'Brax Pins Mania'
+on conflict (user_id, day, slot) do nothing;
