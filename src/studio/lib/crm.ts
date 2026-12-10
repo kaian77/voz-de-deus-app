@@ -52,6 +52,24 @@ export const humanize = (text: string) => text.split("{saudacao}").join(greeting
 export function followupMessage(l: Lead, link: string | null) {
   const n = l.followups ?? 0;
   const seed = [...l.id].reduce((a, c) => a + c.charCodeAt(0), 0);
+  // Sem prévia (a prospecção não cria mais a página sozinha): o follow-up oferece montar a prévia
+  if (!link) {
+    const noLink = [
+      [
+        `{saudacao}! Conseguiu ver minha mensagem? Posso montar a prévia do site de vocês sem custo, é só me dizer 🙂`,
+        `Oi! Passando aqui de novo 😊 Querem que eu monte uma prévia do site para vocês verem como ficaria? Sem compromisso.`,
+      ],
+      [
+        `{saudacao}! Ficou alguma dúvida? Se preferir, te explico por áudio, é bem rapidinho.`,
+        `Oi! Só para não deixar no vácuo 😅 Com um site, quem acha vocês no Google já chama direto no WhatsApp. Quer ver uma prévia?`,
+      ],
+      [
+        `{saudacao}! Não quero incomodar, então essa é minha última mensagem 🙂 Se um dia quiserem o site, é só me chamar.`,
+        `Oi! Vou dar uma última passada aqui 😊 Se não for o momento, tudo bem! Fico à disposição para quando quiserem o site.`,
+      ],
+    ][Math.min(n, MAX_FOLLOWUPS - 1)];
+    return noLink[seed % noLink.length];
+  }
   const options = [
     [
       `Oi! Conseguiu dar uma olhada na prévia?${link ? `\n${link}` : ""}\n\nSe quiser mudar foto, cor ou algum texto, eu ajusto rapidinho 🙂`,
