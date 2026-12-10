@@ -79,11 +79,12 @@ const pick = <T,>(arr: T[], seed: string) => arr[[...seed].reduce((a, c) => a + 
 
 /** 1ª abordagem, curta e natural: quem é, onde achou, a prévia pronta e uma pergunta. Sem preço (vai quando a pessoa
  * responder) e sem promessa. {saudacao} vira "Bom dia/Boa tarde/Boa noite" na hora de enviar (Studio). */
-export function prospectMessage(lead: Record<string, any>, url: string, theme?: string | null) {
+export function prospectMessage(lead: Record<string, any>, url: string | null, theme?: string | null) {
   const tema = String(theme ?? lead.category ?? "").split(",")[0].trim().toLowerCase();
   // "faço sites para nutricionistas": só com tema de uma palavra (plural simples); senão fica "faço sites" e pronto
   const forWho = ` para ${plural(tema) ?? "negócios locais"}`;
   const stars = lead.rating >= 4.5 && lead.reviews >= 10 ? pick([` (e que avaliações, hein! ${String(lead.rating).replace(".", ",")} ⭐)`, ` (${lead.reviews} avaliações, parabéns!)`], lead.id ?? "") : "";
+  if (!url) return noLinkMessage(lead, forWho, stars);
   if (lead.kind === "upgrade") {
     const site = String(lead.website ?? "").replace(/^https?:\/\/(www\.)?/, "").replace(/\/.*$/, "");
     const found = issues(lead.site_audit).slice(0, 2);
@@ -97,6 +98,24 @@ export function prospectMessage(lead: Record<string, any>, url: string, theme?: 
     `{saudacao}! Tudo bem? Aqui é o Bruno 🙂\nAchei vocês no Google Maps${stars} e vi que ainda não têm site, aí montei um rapidinho para verem como ficaria:\n${url}\n\nAbre no celular e me fala o que achou?`,
     `{saudacao}! Sou o Bruno, faço sites${forWho}.\nVi vocês no Google Maps${stars} e tomei a liberdade de montar uma prévia do site de vocês, sem compromisso:\n${url}\n\nSe quiser mudar alguma coisa, é só me dizer 😉`,
     `Oi, tudo certo? Bruno aqui 👋\nEstava vendo${forWho.replace(" para", "")} da região no Google e vocês me chamaram atenção${stars}. Fiz uma prévia de site para vocês:\n${url}\n\nDá uma olhadinha quando puder?`,
+  ], lead.id ?? lead.name ?? "");
+}
+
+/** 1ª mensagem sem prévia pronta: oferece montar uma de graça (a página só é feita para quem responder). */
+function noLinkMessage(lead: Record<string, any>, forWho: string, stars: string) {
+  if (lead.kind === "upgrade") {
+    const site = String(lead.website ?? "").replace(/^https?:\/\/(www\.)?/, "").replace(/\/.*$/, "");
+    const found = issues(lead.site_audit).slice(0, 2);
+    const why = found.length ? ` Reparei que ${found.join(" e ")}.` : "";
+    return pick([
+      `{saudacao}! Tudo bem? Aqui é o Bruno 🙂\nAchei vocês no Google${stars} e entrei no site (${site}).${why}\n\nFaço sites${forWho} e posso montar uma versão nova, pensada para o celular, para vocês compararem. Sem custo e sem compromisso. Querem ver?`,
+      `{saudacao}! Sou o Bruno, faço sites${forWho}.\nVi o site de vocês (${site}).${why} Posso montar uma prévia de um site novo para vocês verem, de graça. Topam?`,
+    ], lead.id ?? lead.name ?? "");
+  }
+  return pick([
+    `{saudacao}! Tudo bem? Aqui é o Bruno 🙂\nAchei vocês no Google Maps${stars} e vi que ainda não têm site.\n\nFaço sites${forWho} e posso montar uma prévia do site de vocês para verem como ficaria, sem custo e sem compromisso. Querem ver?`,
+    `{saudacao}! Sou o Bruno, faço sites${forWho}.\nVi vocês no Google Maps${stars} e notei que ainda não têm site. Posso montar uma prévia grátis para vocês darem uma olhada?`,
+    `Oi, tudo certo? Bruno aqui 👋\nEstava vendo${forWho.replace(" para", "")} da região no Google e vocês me chamaram atenção${stars}. Vi que ainda não têm site: posso montar uma prévia para vocês, sem compromisso?`,
   ], lead.id ?? lead.name ?? "");
 }
 
@@ -141,7 +160,7 @@ export async function runProspecting(db: SupabaseClient) {
   const { data: owners } = await db.from("brand_settings").select("user_id,prospect_per_day").eq("prospect_enabled", true).limit(5);
   const out = [];
   for (const o of owners ?? []) {
-    // Só 1 prévia montando por vez (cada uma custa uma chamada da IA)
+    // Lead preso em "building" (prévia antiga ainda montando): espera terminar
     const { count: busy } = await db.from("leads").select("id", { count: "exact", head: true }).eq("user_id", o.user_id).eq("prospect_status", "building");
     if (busy) continue;
     const { count: done } = await db.from("leads").select("id", { count: "exact", head: true }).eq("user_id", o.user_id).gte("prospect_at", today());
@@ -166,30 +185,17 @@ export async function runProspecting(db: SupabaseClient) {
       // Site com link do Instagram: a página puxa as fotos e a bio de lá também
       if (!igUser && audit?.instagram) igUser = audit.instagram;
       if (igUser) await db.from("leads").update({ instagram: `https://instagram.com/${igUser}` }).eq("id", lead.id);
-      const { data: search } = lead.search_id ? await db.from("lead_searches").select("query,place").eq("id", lead.search_id).maybeSingle() : { data: null };
-      const ig = igUser ? `@${igUser}` : null;
-      const notes = audit ? [
-        `Este negócio JÁ TEM site (${lead.website}); a página nova é um upgrade: mais bonita, feita para o celular e com WhatsApp.`,
-        audit.title && `Título do site atual: ${audit.title}`,
-        audit.text && `Texto do site atual (use só o que for informação real: serviços, especialidades, diferenciais, anos de atuação):\n${audit.text}`,
-      ].filter(Boolean).join("\n") : null;
-      const { data: existing } = await db.from("landing_pages").select("id,status").eq("lead_id", lead.id).maybeSingle();
-      let pageId = existing?.id;
-      if (!existing) {
-        const { data: page, error } = await db.from("landing_pages").insert({
-          user_id: o.user_id, slug: `rascunho-${crypto.randomUUID()}`, lead_id: lead.id, name: lead.name,
-          niche: lead.category || search?.query?.split(",")[0]?.trim() || "", city: search?.place ?? null, whatsapp: lead.whatsapp,
-          instagram: ig, address: lead.address, rating: lead.rating, reviews: lead.reviews, photos: [], notes,
-          tier: "premium", auto_status: "queued",
-        }).select("id").single();
-        if (error) throw error;
-        pageId = page.id;
-      } else if (existing.status === "draft") {
-        await db.from("landing_pages").update({ auto_status: "queued", ...(notes ? { notes } : {}) }).eq("id", existing.id);
-      }
-      await db.from("leads").update({ landing_id: pageId, site_audit: audit }).eq("id", lead.id);
-      // Página já pronta (feita à mão antes): a mensagem sai na hora
-      if (existing && existing.status !== "draft") await prospectReady(db, existing.id);
+      // Desde 10/12/2026 a prospecção não cria mais a landing sozinha (custo do banco/storage): a 1ª mensagem
+      // oferece a prévia grátis e o dono monta a página só para quem responder (botão "Landing" no lead/CRM).
+      const { data: search } = lead.search_id ? await db.from("lead_searches").select("query").eq("id", lead.search_id).maybeSingle() : { data: null };
+      const { data: existing } = await db.from("landing_pages").select("id,slug,status,domain").eq("lead_id", lead.id).neq("status", "draft").maybeSingle();
+      const url = existing ? (existing.status === "published" && existing.domain ? `https://${existing.domain}` : `${SITE}/p/${existing.slug}`) : null;
+      const theme = lead.category || (search?.query?.includes(",") ? null : search?.query);
+      await db.from("leads").update({
+        site_audit: audit, prospect_status: "ready", prospect_message: prospectMessage({ ...lead, site_audit: audit }, url, theme),
+        ...(existing ? { landing_id: existing.id } : {}),
+      }).eq("id", lead.id);
+      const pageId = existing?.id ?? null;
       out.push({ lead: lead.id, page: pageId });
     } catch (e) {
       await db.from("leads").update({ prospect_status: "failed", prospect_message: e instanceof Error ? e.message.slice(0, 300) : String(e) }).eq("id", lead.id);
