@@ -57,6 +57,10 @@
       "destination": "/implante.html"
     },
     {
+      "source": "/paraosmeus",
+      "destination": "/paraosmeus.html"
+    },
+    {
       "source": "/ofs",
       "destination": "/ofs.html"
     },
