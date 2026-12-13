@@ -123,7 +123,7 @@ export function social() {
     </section>` : ""}
     <section class="card">
       <h2>🏆 Repetições perfeitas na semana</h2>
-      <p class="muted">Só conta repetição que o Tonhão aprovou.</p>
+      <p class="muted">Só conta repetição que o Parafuso aprovou.</p>
       ${rank ? `${rank.me ? `<p>Você está em <b>${rank.me.pos}º</b> de ${rank.me.total} com <b>${rank.me.score}</b>.</p>` : `<p class="muted">Treine esta semana para entrar no ranking.</p>`}${board(rank.top)}` : `<p class="muted">Carregando…</p>`}
     </section>
     <section class="card">

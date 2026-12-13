@@ -1,8 +1,10 @@
-// Tonhão, o personal musculoso: desenhado por código (sem imagens), faz cada exercício do jeito certo.
+// O personal que mostra cada exercício do jeito certo. Era o Tonhão; desde 28/11/2026 é o Parafuso, o robô
+// (corpo de lata + a cabeça desenhada do Parafuso, ver parafuso.ts). O nome dos arquivos ficou "tonhao".
 // Cada exercício = 2 poses (começo e meio do movimento) num quadro 100x100; a animação vai e volta.
 import { EXERCISES, type CamId, type ExId } from "./data";
 import { drawTonhao3D } from "./tonhao3d";
 import { drawArt } from "./exart";
+import { drawParafusoHead, PARAFUSO, type Mood } from "./parafuso";
 
 export type XY = [number, number];
 export interface Pose {
@@ -89,7 +91,8 @@ export const ANIMS: Record<CamId, Anim> = {
     b: front({ head: [50, 12], sh: [[40, 24], [60, 24]], el: [[30, 12], [70, 12]], wr: [[42, 0], [58, 0]], hip: [[43, 50], [57, 50]], kn: [[36, 70], [64, 70]], an: [[29, 90], [71, 90]] }) },
 };
 
-const SKIN = "#c98a5e", SKIN_D = "#a36a43", SKIN_L = "#e0a77c", SHORTS = "#111", BAND = "#E3262E", HAIR = "#1d1410";
+// corpo de lata do Parafuso (no 2D, quando não há 3D nem ilustração)
+const SKIN = "#a9b2bc", SKIN_D = "#7d8792", SKIN_L = "#c9d0d8", SHORTS = "#2e8c80", BAND = "#E8604C", HAIR = "#1d1410";
 
 const lerp = (a: XY, b: XY, t: number): XY => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
@@ -201,7 +204,7 @@ function torso(g: CanvasRenderingContext2D, p: Pose, view: "lado" | "frente") {
   limb(g, [hip[0] - dx * 0.14, hip[1] - dy * 0.14], hip, 7.4, 6.2, 1, SHORTS, SHORTS);
 }
 
-export interface TonhaoOpts { time: number; x: number; y: number; size: number; bg?: boolean; flip?: boolean }
+export interface TonhaoOpts { time: number; x: number; y: number; size: number; bg?: boolean; flip?: boolean; mood?: Mood; talking?: boolean }
 
 /** Exercício da biblioteca sem animação: cartão com o símbolo do grupo e o aparelho. */
 function drawIcon(g: CanvasRenderingContext2D, ex: ExId, o: TonhaoOpts) {
@@ -284,7 +287,8 @@ export function drawTonhao(g: CanvasRenderingContext2D, ex: ExId, o: TonhaoOpts)
     for (const [h, k] of [[p.lHip, p.lKn], [p.rHip, p.rKn]] as [XY, XY][]) limb(g, h, lerp(h, k, 0.45), 7.2, 6.4, 1, SHORTS, SHORTS);
   }
   torso(g, p, an.view);
-  if (fr) head(g, p, an.view, true);
+  const robotHead = () => drawParafusoHead(g, p.head[0], p.head[1] - 1, 15, 0, { mood: o.mood, talking: o.talking, time: o.time }) || head(g, p, an.view, true);
+  if (fr) robotHead();
   // braços da frente
   const arms: [XY, XY, XY][] = fr ? [[p.lSh, p.lEl, p.lWr]] : [[p.lSh, p.lEl, p.lWr], [p.rSh, p.rEl, p.rWr]];
   for (const [sh, el, wr] of arms) {
@@ -294,14 +298,14 @@ export function drawTonhao(g: CanvasRenderingContext2D, ex: ExId, o: TonhaoOpts)
     g.fillStyle = SKIN; g.beginPath(); g.arc(wr[0], wr[1], 2.4, 0, 7); g.fill();
     if (an.prop === "dumbbell") dumbbell(g, wr, false);
   }
-  if (!fr) head(g, p, an.view, true);
+  if (!fr) robotHead();
   void dark;
   g.restore();
 }
 
-export const TONHAO = "Tonhão";
+export const TONHAO = PARAFUSO;
 
 /** Frase de apresentação do exercício. */
 export function intro(name: string, tips: string[], first: boolean) {
-  return `${first ? `Fala, eu sou o ${TONHAO}, seu personal. ` : ""}Olha como faz o ${name}: ${tips.slice(0, 3).join(". ")}. Agora é a sua vez!`;
+  return `${first ? `Oi, eu sou o ${TONHAO}, seu personal de lata. ` : ""}Olha como faz o ${name}: ${tips.slice(0, 3).join(". ")}. Agora é a sua vez!`;
 }

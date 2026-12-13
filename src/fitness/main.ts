@@ -355,11 +355,12 @@ function metas() {
     </section>
     <section class="card">
       <h2>⚙️ Ajustes</h2>
-      <label class="field">Seu nome<input id="p-name" value="${esc(prefs.name)}" placeholder="Como o Tonhão te chama"></label>
+      <label class="field">Seu nome<input id="p-name" value="${esc(prefs.name)}" placeholder="Como o ${TONHAO} te chama"></label>
       <label class="switch"><input type="checkbox" id="p-voice" ${prefs.voice ? "checked" : ""}><span>Personal falando no fone</span></label>
       <label class="switch"><input type="checkbox" id="p-record" ${prefs.record ? "checked" : ""}><span>Gravar o treino com o esqueleto</span></label>
       <label class="switch"><input type="checkbox" id="p-strict" ${prefs.strictPullup ? "checked" : ""}><span>Barra rigorosa (queixo inteiro acima da barra)</span></label>
-      <label class="switch"><input type="checkbox" id="p-laugh" ${prefs.laugh ? "checked" : ""}><span>Tonhão dá risada e zera a série se errar 3 seguidas 😂</span></label>
+      <label class="switch"><input type="checkbox" id="p-laugh" ${prefs.laugh ? "checked" : ""}><span>${TONHAO} dá risada e zera a série se errar 3 seguidas 😂</span></label>
+      <label class="switch"><input type="checkbox" id="p-robot" ${prefs.robot ? "checked" : ""}><span>${TONHAO} no canto da tela reagindo ao treino (entra na gravação) 🔩</span></label>
       <label class="field">Contagem antes de começar (s)<input type="number" id="p-count" min="3" max="30" value="${prefs.countdown}" inputmode="numeric"></label>
       <button class="btn ghost" data-prefs>Salvar ajustes</button>
     </section>`;
@@ -504,7 +505,7 @@ app.addEventListener("click", (e) => {
   }
   if (d.prefs !== undefined) {
     const v = (id: string) => document.getElementById(id) as HTMLInputElement;
-    store.setPrefs({ name: v("p-name").value.trim(), voice: v("p-voice").checked, record: v("p-record").checked, strictPullup: v("p-strict").checked, countdown: Math.max(3, +v("p-count").value || 5), laugh: v("p-laugh").checked });
+    store.setPrefs({ name: v("p-name").value.trim(), voice: v("p-voice").checked, record: v("p-record").checked, strictPullup: v("p-strict").checked, countdown: Math.max(3, +v("p-count").value || 5), laugh: v("p-laugh").checked, robot: v("p-robot").checked });
     el.textContent = "✓ Salvo";
     return;
   }
@@ -537,7 +538,7 @@ app.addEventListener("change", (e) => {
 
 render();
 
-// Tonhão animado nos cartões dos exercícios
+// Parafuso animado nos cartões dos exercícios
 let lastAnim = 0;
 function animate() {
   requestAnimationFrame(animate);

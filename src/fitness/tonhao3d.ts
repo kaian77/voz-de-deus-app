@@ -7,7 +7,8 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { CamId } from "./data";
 import { ANIMS, poseAt, type Pose, type XY } from "./tonhao";
-import { BONES, J, type V3 } from "./tonhao-body";
+import { BONES, BONE_INDEX, J, type V3 } from "./tonhao-body";
+import { drawParafusoHead, type Mood } from "./parafuso";
 
 const S = 0.0187; // metros por unidade do desenho 2D
 const Y = (y2: number) => (97.8 - y2) * S;
@@ -158,6 +159,7 @@ interface XB {
   root: THREE.Object3D; hips: THREE.Bone; bones: THREE.Bone[];
   restQ: Map<THREE.Bone, THREE.Quaternion>; restDir: Map<THREE.Bone, THREE.Vector3>; map: Map<THREE.Bone, string>;
   hipOff: THREE.Vector3; hands: [THREE.Bone, THREE.Bone]; spine2: THREE.Bone | null;
+  head: THREE.Bone | null; headTop: THREE.Bone | null;
 }
 let xb: XB | null = null;
 const worldTarget: Record<string, THREE.Vector3> = {};
@@ -194,20 +196,20 @@ async function loadXbot() {
   }
   const lu = find("LeftUpLeg")!.getWorldPosition(new THREE.Vector3()), ru = find("RightUpLeg")!.getWorldPosition(new THREE.Vector3());
   const hipOff = hips.getWorldPosition(new THREE.Vector3()).sub(lu.add(ru).multiplyScalar(0.5));
-  // material: manequim grafite com juntas verde-limão (cor da FORMA)
+  // material: corpo de robô (lata cinza-metal com as juntas coral do Parafuso); a cabeça é o desenho do Parafuso por cima
   model.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
     m.frustumCulled = false;
     const joints = /joint/i.test(m.name);
     m.material = new THREE.MeshPhysicalMaterial(joints
-      ? { color: 0xd4ff3f, roughness: 0.35, metalness: 0.1, emissive: 0x2a3300, clearcoat: 0.5 }
-      : { color: 0x3a404a, roughness: 0.32, metalness: 0.15, clearcoat: 0.7, clearcoatRoughness: 0.2, sheen: 0.3, sheenColor: new THREE.Color(0x9fb4d0) });
+      ? { color: 0xe8604c, roughness: 0.4, metalness: 0.15, emissive: 0x2a0a06, clearcoat: 0.5 }
+      : { color: 0xa9b2bc, roughness: 0.3, metalness: 0.55, clearcoat: 0.6, clearcoatRoughness: 0.25 });
   });
   // halteres na mão do boneco (posicionados a cada quadro)
   const hands: [THREE.Bone, THREE.Bone] = [find("LeftHand")!, find("RightHand")!];
   for (const d of bells) { d.removeFromParent(); scene.add(d); }
-  xb = { root: holder, hips, bones, restQ, restDir, map, hipOff, hands, spine2: find("Spine2") };
+  xb = { root: holder, hips, bones, restQ, restDir, map, hipOff, hands, spine2: find("Spine2"), head: find("Head"), headTop: find("HeadTop_End") };
 }
 
 function poseXbot(qTorso: THREE.Quaternion, hipMid: THREE.Vector3) {
@@ -348,7 +350,18 @@ function frameOf(ex: CamId) {
   return f;
 }
 
-export interface Draw3D { time: number; x: number; y: number; size: number; bg?: boolean; flip?: boolean }
+export interface Draw3D { time: number; x: number; y: number; size: number; bg?: boolean; flip?: boolean; mood?: Mood; talking?: boolean }
+
+/** Base e topo da cabeça no mundo (para pôr a cabeça desenhada do Parafuso no lugar certo). */
+function headEnds(): [THREE.Vector3, THREE.Vector3] | null {
+  if (xb?.head && xb.headTop) return [xb.head.getWorldPosition(new THREE.Vector3()), xb.headTop.getWorldPosition(new THREE.Vector3())];
+  const hb = bones[BONE_INDEX.head];
+  if (!hb) return null;
+  hb.updateMatrixWorld(true);
+  const a = hb.getWorldPosition(new THREE.Vector3());
+  const up = new THREE.Vector3(J.headTop[0] - J.head[0], J.headTop[1] - J.head[1], J.headTop[2] - J.head[2]).applyQuaternion(hb.getWorldQuaternion(new THREE.Quaternion()));
+  return [a, a.clone().add(up)];
+}
 
 if (typeof window !== "undefined") init();
 
@@ -395,6 +408,16 @@ export function drawTonhao3D(g: CanvasRenderingContext2D, ex: CamId, o: Draw3D):
   }
   if (o.flip) { g.translate(o.size, 0); g.scale(-1, 1); }
   g.drawImage(renderer.domElement, 0, 0, o.size, o.size);
+  // cabeça do Parafuso por cima da cabeça do boneco
+  const he = headEnds();
+  if (he) {
+    const sc = (v: THREE.Vector3) => { const p = v.clone().project(camera); return [(p.x + 1) / 2 * o.size, (1 - p.y) / 2 * o.size]; };
+    const [a, b] = [sc(he[0]), sc(he[1])];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const L = Math.max(len, o.size * 0.06);
+    const ang = len > 1 ? Math.atan2(b[0] - a[0], -(b[1] - a[1])) : 0;
+    drawParafusoHead(g, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, L * 1.55, ang, { mood: o.mood, talking: o.talking, time: o.time });
+  }
   g.restore();
   return true;
 }
