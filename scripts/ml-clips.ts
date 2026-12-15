@@ -87,6 +87,17 @@ if (Deno.args[0] === "modelos") {
   console.log("Shopee: fila", JSON.stringify(await requeueShopee(db, acc.user_id, ids)));
   Deno.exit(0);
 }
+if (Deno.args[0] === "items") {
+  // Raio-x de anúncios: arg = ids separados por vírgula
+  for (const id of String(Deno.args[1] ?? "").split(",").map((x) => x.trim()).filter(Boolean)) {
+    const r = await fetch(`${API}/items/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+    // deno-lint-ignore no-explicit-any
+    const it: any = await r.json();
+    // deno-lint-ignore no-explicit-any
+    console.log(id, it.status, it.sub_status, "|", it.title, "| family:", it.family_name, "| UP:", it.user_product_id, "| estoque", it.available_quantity, "| attrs", (it.attributes ?? []).filter((a: any) => ["MODEL", "PATTERN_NAME", "SELLER_SKU", "COLOR"].includes(a.id)).map((a: any) => `${a.id}=${a.value_name}`).join(", "), "| fotos", (it.pictures ?? []).map((p: any) => `${p.id} ${p.size} max ${p.max_size}`).join(" ; "), "|", it.permalink);
+  }
+  Deno.exit(0);
+}
 if (Deno.args[0] === "chat") {
   // Teste de acesso (só leitura): perguntas, mensagens pós-venda, etiqueta e nota fiscal
   const seller = acc.external_id;
