@@ -181,15 +181,23 @@ export async function mlUploadPicture(token: string, url: string): Promise<strin
   const res = await fetch(`${API}/pictures/items/upload`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.id) throw new Error(`Mercado Livre (foto): ${data.message ?? data.error ?? res.status}`);
+  // O ML recusa o anúncio inteiro com foto menor que 500 px num lado e 250 no outro
+  const [w, h] = String(data.max_size ?? "").split("x").map(Number);
+  if (w && h && (Math.max(w, h) < 500 || Math.min(w, h) < 250)) throw new SmallPicture(`${w}x${h}`);
   return data.id as string;
 }
+
+class SmallPicture extends Error {}
 
 /** Fotos para o anúncio: sobe cada uma; se o envio falhar, cai no link (o ML tenta baixar). */
 export async function mlPictures(token: string, urls: string[]) {
   const out: ({ id: string } | { source: string })[] = [];
+  let small: string | null = null;
   for (const url of urls.slice(0, 10)) {
-    out.push(await mlUploadPicture(token, url).then((id) => ({ id })).catch(() => ({ source: url })));
+    const pic = await mlUploadPicture(token, url).then((id) => ({ id }), (e) => (e instanceof SmallPicture ? null : { source: url }));
+    if (pic) out.push(pic);
+    else small ??= url; // foto pequena demais fica de fora
   }
-  return out;
+  return out.length ? out : small ? [{ source: small }] : out;
 }
 
