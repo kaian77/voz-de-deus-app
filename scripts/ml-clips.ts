@@ -358,7 +358,13 @@ if (Deno.args[0] === "sync") {
   const sy = acc.meta?.ml_sync;
   console.log("total", sy.total, "fila", sy.queue.length, "feitos", sy.done.length, "únicos", new Set(sy.done.map((d: { id: number }) => d.id)).size, "inflight", JSON.stringify(sy.inflight));
   for (const e of sy.errors.slice(-15)) console.log("ERRO", e.name, "|", e.error);
-  for (const d of sy.done.slice(-10)) console.log("FEITO", d.name, d.ml_id, d.status, d.updated, d.error ?? "");
+  for (const d of sy.done.slice(-10)) console.log("FEITO", d.name, d.ml_id, d.status, d.updated, d.error ?? "", d.models ? JSON.stringify(d.models) : "");
+  const { data: sp } = await db.from("social_accounts").select("meta").eq("platform", "shopee").limit(1);
+  const ss = sp?.[0]?.meta?.shopee_sync;
+  if (ss) {
+    console.log("SHOPEE fila", ss.queue.length, JSON.stringify(ss.inflight));
+    for (const d of [...ss.done, ...ss.errors, ...ss.skipped].filter((d: { name: string }) => /vereador|prefeit/i.test(d.name))) console.log("SHOPEE", JSON.stringify(d));
+  }
   Deno.exit(0);
 }
 const done = (acc.meta?.ml_sync?.done ?? []).filter((d: { ml_id?: string }) => d.ml_id);
