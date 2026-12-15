@@ -69,8 +69,9 @@ if (Deno.args[0] === "modelos") {
     // aviso antigo da descrição ("POR FAVOR, INFORME SE É VEREADOR OU VEREADORA ...")
     const desc = String(p.description?.pt ?? p.description ?? "");
     const clean = desc
-      .replace(/<p[^>]*>(?:(?!<\/p>)[\s\S])*?INFORME SE [ÉE][\s\S]*?<\/p>/gi, "")
-      .replace(/[^<>\n]*INFORME SE [ÉE][^<\n]*(<br\s*\/?>)?/gi, "")
+      .replace(/<strong>(?:(?!<\/strong>)[\s\S])*?INFORM(?:E|AR) SE[\s\S]*?<\/strong>(\s*<br\s*\/?>)*/gi, "")
+      .replace(/[^<>\n]*INFORM(?:E|AR) SE [^<\n]*(<br\s*\/?>)*/gi, "")
+      .replace(/<p[^>]*>(\s|&nbsp;)*<\/p>\s*/gi, "")
       .trim();
     if (clean !== desc) {
       await ns(store.token, store.storeId, `products/${id}`, { method: "PUT", body: { description: { pt: clean } } })
