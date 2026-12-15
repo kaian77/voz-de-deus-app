@@ -5,7 +5,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { ns, storeFor, txt } from "./nuvemshop.ts";
 import { applyRule, type PriceRule } from "./marketplaces.ts";
-import { isKit, kitUnits, mlListingDescription, pinSku } from "./ml-sync.ts";
+import { isKit, kitUnits, mlListingDescription, modelOptions, pinSku } from "./ml-sync.ts";
 import {
   SHOPEE_PIN_TAX, shopee, shopeeAddItem, shopeeDeleteItem, shopeeModels, shopeeRelistItem, shopeeSetPrice, shopeeSetStock,
   shopeeTokenFor, shopeeUpdateItem, shopeeUploadImage,
@@ -250,6 +250,43 @@ type SyncAccount = { id: string; external_id: string };
 type SyncOutcome = { done?: Result; error?: Result; skipped?: Result };
 
 /** Publica (ou atualiza, se já tem anúncio) um produto da loja na Shopee. Não mexe na fila. */
+/**
+ * Produto com opções no site (atributo "Modelo": Vereador × Vereadora): o anúncio ganha a variação "Modelo" com uma
+ * opção por modelo (estoque de cada uma); se já tem as variações, só acerta preço e estoque de cada opção.
+ */
+// deno-lint-ignore no-explicit-any
+async function shopeeModelTier(token: string, shopId: string, itemId: number, price: number, options: { value: string; variant: any }[]) {
+  const stockOf = (o: { variant: { stock?: number | null } }) => (o.variant.stock === null || o.variant.stock === undefined ? 200 : Math.max(0, Number(o.variant.stock)));
+  const cur = await shopee<{ tier_variation?: { name: string; option_list: { option: string }[] }[]; model?: { model_id: number; tier_index: number[] }[] }>(
+    token, shopId, "/api/v2/product/get_model_list", { params: { item_id: itemId } },
+  ).catch(() => ({ tier_variation: [], model: [] }));
+  const tier = cur?.tier_variation?.[0];
+  const same = tier && options.every((o) => tier.option_list.some((x) => x.option === o.value)) && (cur.model ?? []).length;
+  if (!same) {
+    await shopee(token, shopId, "/api/v2/product/init_tier_variation", {
+      body: {
+        item_id: itemId,
+        tier_variation: [{ name: "Modelo", option_list: options.map((o) => ({ option: o.value.slice(0, 20) })) }],
+        model: options.map((o, i) => ({
+          tier_index: [i],
+          original_price: price,
+          model_sku: String(o.variant.sku ?? "").trim() || undefined,
+          seller_stock: [{ stock: stockOf(o) }],
+        })),
+      },
+    });
+    return;
+  }
+  const models = cur.model ?? [];
+  const byOption = (o: { value: string }) => {
+    const i = tier!.option_list.findIndex((x) => x.option === o.value.slice(0, 20));
+    return models.find((m) => m.tier_index?.[0] === i)?.model_id;
+  };
+  await shopee(token, shopId, "/api/v2/product/update_price", { body: { item_id: itemId, price_list: models.map((m) => ({ model_id: m.model_id, original_price: price })) } });
+  const stock_list = options.map((o) => ({ model_id: byOption(o), seller_stock: [{ stock: stockOf(o) }] })).filter((x) => x.model_id);
+  if (stock_list.length) await shopee(token, shopId, "/api/v2/product/update_stock", { body: { item_id: itemId, stock_list } });
+}
+
 async function shopeeSyncOne(
   db: SupabaseClient, acc: SyncAccount, store: { token: string; storeId: string }, token: string, rule: PriceRule, id: number, linked?: number,
 ): Promise<SyncOutcome> {
@@ -265,7 +302,9 @@ async function shopeeSyncOne(
     const base = Number((kit && Number(v.promotional_price) > 0 ? v.promotional_price : v.price) || 0);
     // deno-lint-ignore no-explicit-any
     const images: string[] = (p.images ?? []).map((i: any) => i.src).filter(Boolean);
-    const stock = v.stock === null || v.stock === undefined ? 200 : Number(v.stock);
+    const unit = (x: { stock?: number | null }) => (x.stock === null || x.stock === undefined ? 200 : Number(x.stock));
+    // Com modelos (Vereador × Vereadora), o anúncio só sai de venda quando todos acabam
+    const stock = modelOptions(p).reduce((sum, o) => sum + unit(o.variant), 0) || unit(v);
     // Já tem anúncio e o site está sem estoque: zera na Shopee também (sai de venda)
     if (linked && !(stock > 0) && base && !/\bteste\b/i.test(name)) {
       await shopeeSetStock(token, acc.external_id, linked, 0);
@@ -293,9 +332,14 @@ async function shopeeSyncOne(
       const warn: string[] = [];
       const note = (what: string) => (e: unknown) => warn.push(`${what}: ${e instanceof Error ? e.message : e}`);
       await shopeeUpdateItem(token, acc.external_id, linked, { image: { image_id_list: imageIds }, description }).catch(note("fotos/descrição"));
-      const models = await shopeeModels(token, acc.external_id, linked);
-      await shopeeSetPrice(token, acc.external_id, linked, price, models).catch(note("preço"));
-      await shopeeSetStock(token, acc.external_id, linked, stock, models).catch(note("estoque"));
+      const options = modelOptions(p);
+      if (options.length) {
+        await shopeeModelTier(token, acc.external_id, linked, price, options).catch(note("modelos"));
+      } else {
+        const models = await shopeeModels(token, acc.external_id, linked);
+        await shopeeSetPrice(token, acc.external_id, linked, price, models).catch(note("preço"));
+        await shopeeSetStock(token, acc.external_id, linked, stock, models).catch(note("estoque"));
+      }
       await shopeeRelistItem(token, acc.external_id, linked).catch(() => {}); // estava fora da vitrine: volta
       return { done: { id, name, item_id: linked, price, updated: true, ...(warn.length ? { error: warn.join("; ") } : {}) } };
     }
@@ -314,6 +358,11 @@ async function shopeeSyncOne(
       brand: { brand_id: 0, original_brand_name: "No Brand" },
       condition: "NEW",
     });
+    const options = modelOptions(p);
+    if (options.length) {
+      const err = await shopeeModelTier(token, acc.external_id, Number(created.item_id), price, options).then(() => "", (e) => `modelos: ${e instanceof Error ? e.message : e}`);
+      return { done: { id, name, item_id: Number(created.item_id), price, ...(err ? { error: err } : {}) } };
+    }
     return { done: { id, name, item_id: Number(created.item_id), price } };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

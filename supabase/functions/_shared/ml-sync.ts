@@ -11,7 +11,30 @@ import { requeueShopee } from "./shopee-sync.ts";
 /** Produtos por rodada do cron (cada um faz várias chamadas ao ML). */
 const PER_RUN = 3;
 
-type SyncResult = { id: number; name: string; ml_id?: string; status?: string; updated?: boolean; error?: string; reason?: string };
+type SyncResult = {
+  id: number; name: string; ml_id?: string; status?: string; updated?: boolean; error?: string; reason?: string;
+  /** Produto com opções (atributo "Modelo"): um anúncio por modelo, todos no mesmo grupo (family_name) */
+  models?: { value: string; ml_id: string }[];
+};
+
+/**
+ * Opções que o cliente escolhe no site pelo atributo "Modelo" (Vereador × Vereadora). Vazio = produto sem opções
+ * (ou com outro atributo, como "Cor" prata/dourado, que segue no anúncio único da 1ª variação).
+ */
+// deno-lint-ignore no-explicit-any
+export function modelOptions(p: any) {
+  // deno-lint-ignore no-explicit-any
+  const idx = (p.attributes ?? []).findIndex((a: any) => /^modelo$/i.test(txt(a?.pt ?? a).trim()));
+  if (idx < 0 || (p.variants ?? []).length < 2) return [];
+  // deno-lint-ignore no-explicit-any
+  return (p.variants as any[]).map((v) => ({ value: txt(v.values?.[idx]?.pt ?? v.values?.[idx] ?? "").trim(), variant: v })).filter((o) => o.value);
+}
+
+/** Nome do anúncio de um modelo: "Pin Vereador / Vereadora - Brasão" → "Pin Vereadora - Brasão". */
+export function modelName(name: string, value: string) {
+  const swapped = name.replace(/\b[\p{L}]+\s*\/\s*[\p{L}]+\b/u, value);
+  return swapped !== name ? swapped : `${name} - ${value}`;
+}
 export type MlSync = {
   started_at: string;
   finished_at?: string | null;
@@ -397,6 +420,39 @@ export async function runMlSync(db: SupabaseClient) {
           const units = kit ? kitUnits(name, plain(txt(p.description)), Number(v.price || 0)) : null;
           // deno-lint-ignore no-explicit-any
           const theme = (p.categories ?? []).map((c: any) => txt(c.name)).filter(Boolean).slice(0, 2).join(", ") || undefined;
+          const options = modelOptions(p);
+          if (options.length) {
+            // Um anúncio por modelo no mesmo grupo: o comprador escolhe Vereador ou Vereadora
+            const prev = latestDone(sync).find((d) => d.id === id);
+            const models: { value: string; ml_id: string }[] = [];
+            const warns: string[] = [];
+            let first: { id: string; status?: string } | null = null;
+            for (const [i, o] of options.entries()) {
+              const ov = o.variant;
+              const mName = modelName(name, o.value);
+              const known = prev?.models?.find((m) => m.value === o.value)?.ml_id ?? (i === 0 ? prev?.ml_id : undefined);
+              const r = await publishToMercadoLivre(db, acc.user_id, {
+                name: mName,
+                family: name,
+                description: mlListingDescription({ name: mName, about: plain(txt(p.description)), theme }),
+                images: photos.images,
+                ml_ready_pictures: photos.ready,
+                price: Number(ov.price || v.price || 0),
+                sku: String(ov.sku ?? "").trim() || pinSku(mName),
+                stock: ov.stock === null || ov.stock === undefined ? 200 : Math.max(0, Number(ov.stock)),
+                // os anúncios dos outros modelos nunca são atualizados com este; o já ligado a este modelo, sim
+                exclude_ids: [...foreignListings(sync, id, name), ...models.map((m) => m.ml_id), ...(prev?.models ?? []).filter((m) => m.value !== o.value).map((m) => m.ml_id), ...(i > 0 && prev?.ml_id && !known ? [prev.ml_id] : [])],
+              }, sellerItems).catch((e) => { warns.push(`${o.value}: ${e instanceof Error ? e.message : e}`); return null; });
+              if (!r) continue;
+              models.push({ value: o.value, ml_id: r.id });
+              if (!first) first = { id: r.id, status: r.status };
+              warns.push(...r.warnings.map((w: string) => `${o.value}: ${w}`));
+            }
+            remaining = await record(db, acc.id, id, first
+              ? { done: { id, name, ml_id: first.id, status: first.status, updated: true, models, ...(warns.length ? { error: warns.join("; ") } : {}) } }
+              : { error: { id, name, error: warns.join("; ") || "nenhum modelo publicado" } });
+            continue;
+          }
           const r = await publishToMercadoLivre(db, acc.user_id, {
             name,
             description: mlListingDescription({ name, about: plain(txt(p.description)), theme, units }),

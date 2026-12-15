@@ -19,6 +19,73 @@ const call = async (method: string, path: string, body?: BodyInit) => {
   return { status: res.status, text };
 };
 
+if (Deno.args[0] === "modelos") {
+  // Produto com opções para o cliente escolher (Vereador × Vereadora): atributo "Modelo" no site, estoque dividido,
+  // tira o aviso "informe se é ..." da descrição e manda o produto de novo para o ML e a Shopee (um anúncio por modelo
+  // no ML, variação "Modelo" na Shopee). arg: "id:Vereador,Vereadora;id:Prefeito,Prefeita"
+  const { ns, storeFor } = await import("../supabase/functions/_shared/nuvemshop.ts");
+  const { requeueProducts, pinSku } = await import("../supabase/functions/_shared/ml-sync.ts");
+  const { requeueShopee } = await import("../supabase/functions/_shared/shopee-sync.ts");
+  const store = await storeFor(db, acc.user_id);
+  if (!store) throw new Error("sem loja");
+  const ids: number[] = [];
+  for (const part of String(Deno.args[1] ?? "").split(";").map((x) => x.trim()).filter(Boolean)) {
+    const [idTxt, list] = part.split(":");
+    const id = Number(idTxt);
+    const values = list.split(",").map((x) => x.trim()).filter(Boolean);
+    // deno-lint-ignore no-explicit-any
+    const p = await ns<any>(store.token, store.storeId, `products/${id}`);
+    const name = p.name?.pt ?? p.name;
+    // deno-lint-ignore no-explicit-any
+    const vs: any[] = p.variants ?? [];
+    console.log(name, "| variações:", vs.map((v) => ({ id: v.id, values: v.values, stock: v.stock, sku: v.sku, price: v.price })), "| atributos:", JSON.stringify(p.attributes));
+    // deno-lint-ignore no-explicit-any
+    const already = (p.attributes ?? []).some((a: any) => /^modelo$/i.test(String(a?.pt ?? a)));
+    if (!already) {
+      const base = vs[0];
+      const total = base.stock === null || base.stock === undefined ? null : Number(base.stock);
+      const each = total === null ? null : Math.floor(total / values.length);
+      const sku = String(base.sku ?? "").trim() || pinSku(name);
+      const list2 = values.map((value, i) => ({
+        ...(i === 0 ? { id: base.id } : {}),
+        values: [{ pt: value }],
+        price: base.price,
+        promotional_price: base.promotional_price,
+        stock_management: base.stock_management,
+        stock: each === null ? null : i === 0 ? total! - each * (values.length - 1) : each,
+        sku: i === 0 ? sku : `${sku}-${value.slice(0, 4).toUpperCase()}${i}`,
+        weight: base.weight, width: base.width, height: base.height, depth: base.depth, cost: base.cost,
+      }));
+      await ns(store.token, store.storeId, `products/${id}`, { method: "PUT", body: { attributes: [{ pt: "Modelo" }] } })
+        .then(() => console.log("atributo Modelo ok"), (e) => console.log("atributo:", e.message));
+      // troca a lista inteira de variações (a de hoje vira o 1º modelo, as outras entram novas)
+      await ns(store.token, store.storeId, `products/${id}/variants`, { method: "PUT", body: list2 })
+        .then((r) => console.log("variações ok", JSON.stringify(r).slice(0, 400)), async (e) => {
+          console.log("PUT em lote falhou:", e.message, "→ uma por uma");
+          await ns(store.token, store.storeId, `products/${id}/variants/${base.id}`, { method: "PUT", body: list2[0] }).then(() => console.log("1ª ok"), (e2) => console.log("1ª:", e2.message));
+          for (const v of list2.slice(1)) await ns(store.token, store.storeId, `products/${id}/variants`, { method: "POST", body: v }).then(() => console.log("nova ok", v.values[0].pt), (e2) => console.log("nova:", e2.message));
+        });
+    }
+    // aviso antigo da descrição ("POR FAVOR, INFORME SE É VEREADOR OU VEREADORA ...")
+    const desc = String(p.description?.pt ?? p.description ?? "");
+    const clean = desc
+      .replace(/<p[^>]*>(?:(?!<\/p>)[\s\S])*?INFORME SE [ÉE][\s\S]*?<\/p>/gi, "")
+      .replace(/[^<>\n]*INFORME SE [ÉE][^<\n]*(<br\s*\/?>)?/gi, "")
+      .trim();
+    if (clean !== desc) {
+      await ns(store.token, store.storeId, `products/${id}`, { method: "PUT", body: { description: { pt: clean } } })
+        .then(() => console.log("descrição limpa"), (e) => console.log("descrição:", e.message));
+    } else console.log("descrição: aviso não encontrado", desc.slice(0, 300));
+    // deno-lint-ignore no-explicit-any
+    const after = await ns<any>(store.token, store.storeId, `products/${id}`);
+    // deno-lint-ignore no-explicit-any
+    console.log("agora:", JSON.stringify(after.attributes), (after.variants ?? []).map((v: any) => `${JSON.stringify(v.values)} estoque ${v.stock} sku ${v.sku}`));
+    ids.push(id);
+  }
+  console.log("ML: fila", await requeueProducts(db, acc.id, ids));
+  console.log("Shopee: fila", JSON.stringify(await requeueShopee(db, acc.user_id, ids)));
+  Deno.exit(0);
+}
 if (Deno.args[0] === "chat") {
   // Teste de acesso (só leitura): perguntas, mensagens pós-venda, etiqueta e nota fiscal
   const seller = acc.external_id;
