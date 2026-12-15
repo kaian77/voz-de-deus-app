@@ -277,6 +277,8 @@ export async function publishToMercadoLivre(
     exclude_ids?: string[];
     /** Kit: quantos pins vêm (0 = não sei) — o anúncio sai como "Kit" e não como unidade */
     kit_units?: number;
+    /** Modelo de um produto com opções (Vereador × Vereadora): o anúncio entra no grupo (family_name) do produto */
+    family?: string;
   },
   /** Anúncios do vendedor já carregados (a sincronização em lote busca uma vez só) */
   sellerItems?: MlItem[],
@@ -356,7 +358,7 @@ export async function publishToMercadoLivre(
   // anúncio novo precisa de pelo menos 1 unidade: sem estoque no site, não cria
   if (product.stock === 0) throw new Error("sem estoque na loja: o anúncio é criado quando chegar estoque");
 
-  const title = mlFamilyName(product.name);
+  const title = product.family ? mlFamilyName(product.family) : mlFamilyName(product.name);
   const body: Record<string, unknown> = {
     title,
     category_id: ref.category_id,
