@@ -45,8 +45,8 @@ export async function requireWalker(db: Db, session: unknown) {
 }
 
 async function config(db: Db) {
-  const { data } = await db.from("passeio_config").select("pass, nome, whatsapp").eq("id", 1).maybeSingle();
-  return data as { pass: string; nome: string; whatsapp: string } | null;
+  const { data } = await db.from("passeio_config").select("pass, nome, whatsapp, horarios").eq("id", 1).maybeSingle();
+  return data as { pass: string; nome: string; whatsapp: string; horarios: Horarios | null } | null;
 }
 
 /** Informação pública: se o painel já tem senha e o nome/WhatsApp do passeador (para o tutor falar com ele). */
@@ -90,6 +90,54 @@ export async function perfil(db: Db, b: Obj) {
   return info(db);
 }
 
+// ---------------------------------------------------------------- horários livres
+// passeio_config.horarios = { dias: { "AAAA-MM-DD": ["07:00", "07:30"] } }. Horário ocupado = agendamento que não foi cancelado.
+type Horarios = { dias?: Record<string, string[]> };
+const hojeBR = (offset = 0) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(Date.now() + offset * 86400_000));
+const agoraHM = () => new Intl.DateTimeFormat("en-GB", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
+const DIA = /^\d{4}-\d{2}-\d{2}$/, HORA = /^\d{2}:\d{2}$/;
+
+async function ocupados(db: Db, de: string, ate: string) {
+  const { data } = await db.from("passeio_agendamentos").select("id, data, horario, pets, status")
+    .gte("data", de).lte("data", ate).neq("status", "cancelado");
+  return (data ?? []) as { id: string; data: string; horario: string; pets: string; status: string }[];
+}
+
+/** Público: horários livres dos próximos 30 dias (hoje só os que ainda não passaram, com 30 min de folga). */
+export async function slots(db: Db) {
+  const c = await config(db);
+  const dias = c?.horarios?.dias ?? {};
+  const de = hojeBR(), ate = hojeBR(30);
+  const occ = await ocupados(db, de, ate);
+  const [h, m] = agoraHM().split(":").map(Number);
+  const limite = h * 60 + m + 30;
+  const out: Record<string, string[]> = {};
+  for (const [d, horas] of Object.entries(dias)) {
+    if (d < de || d > ate) continue;
+    const livres = horas.filter((x) => !occ.some((o) => o.data === d && o.horario === x))
+      .filter((x) => d !== de || Number(x.slice(0, 2)) * 60 + Number(x.slice(3)) >= limite);
+    if (livres.length) out[d] = livres.sort();
+  }
+  return { dias: out };
+}
+
+/** Passeador: grava os horários de um ou mais dias (lista vazia = dia sem horário). */
+export async function horariosSalvar(db: Db, b: Obj) {
+  const c = await config(db);
+  const dias = { ...(c?.horarios?.dias ?? {}) };
+  for (const [d, horas] of Object.entries((b.dias as Record<string, unknown>) ?? {})) {
+    if (!DIA.test(d)) continue;
+    const lista = [...new Set(((horas as unknown[]) ?? []).map(String).filter((x) => HORA.test(x)))].sort().slice(0, 48);
+    if (lista.length) dias[d] = lista;
+    else delete dias[d];
+  }
+  // dias que já passaram saem
+  const ontem = hojeBR(-1);
+  for (const d of Object.keys(dias)) if (d < ontem) delete dias[d];
+  await db.from("passeio_config").update({ horarios: { dias } }).eq("id", 1);
+  return { horarios: { dias } };
+}
+
 // ---------------------------------------------------------------- tutor
 const AG_COLS = "id, servico, pets, raca_porte, endereco, data, horario, observacoes, tutor_nome, tutor_telefone, status, passeio_id, created_at";
 
@@ -102,8 +150,8 @@ export async function book(db: Db, b: Obj) {
   if (!pets || !endereco || !tutor_nome) throw new HttpError(400, "Preencha nome do pet, endereço e seu nome.");
   if (tutor_telefone.length < 10) throw new HttpError(400, "Coloque seu WhatsApp com DDD.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || !/^\d{2}:\d{2}$/.test(horario)) throw new HttpError(400, "Escolha a data e o horário.");
-  const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
-  if (data < hoje) throw new HttpError(400, "Escolha uma data a partir de hoje.");
+  const livres = (await slots(db)).dias[data] ?? [];
+  if (!livres.includes(horario)) throw new HttpError(400, "Esse horário acabou de ser preenchido. Escolha outro.");
   const { count } = await db.from("passeio_agendamentos").select("id", { count: "exact", head: true })
     .eq("tutor_telefone", tutor_telefone).eq("status", "pendente");
   if ((count ?? 0) >= 6) throw new HttpError(400, "Você já tem vários pedidos aguardando confirmação. Espere o passeador responder.");
@@ -183,7 +231,9 @@ export async function agenda(db: Db, b: Obj) {
   const { data: ags } = await db.from("passeio_agendamentos").select(`token, ${AG_COLS}`).gte("data", de).lte("data", ate)
     .order("data").order("horario").limit(500);
   const { data: ps } = await db.from("passeio_passeios").select("*").order("iniciado_em", { ascending: false }).limit(300);
-  return { agendamentos: ags ?? [], passeios: ps ?? [] };
+  await faxina(db).catch(() => {});
+  const c = await config(db);
+  return { agendamentos: ags ?? [], passeios: ps ?? [], horarios: c?.horarios ?? { dias: {} } };
 }
 
 export async function setStatus(db: Db, b: Obj) {
@@ -275,9 +325,7 @@ export async function mediaUpload(db: Db, b: Obj) {
   const id = String(b.passeio_id ?? "");
   const { data: p } = await db.from("passeio_passeios").select("id").eq("id", id).maybeSingle();
   if (!p) throw new HttpError(404, "Passeio não encontrado.");
-  const tipo = b.tipo === "video" ? "video" : "foto";
-  const ext = tipo === "foto" ? "jpg" : (String(b.ext ?? "mp4").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5) || "mp4");
-  const path = `${id}/${Date.now()}-${hex(4)}.${ext}`;
+  const path = `${id}/${Date.now()}-${hex(4)}.jpg`; // só fotos (vídeo vai direto pelo WhatsApp)
   const { data, error } = await db.storage.from(BUCKET).createSignedUploadUrl(path);
   if (error || !data) throw new HttpError(400, "Não deu para preparar o envio.");
   return { url: data.signedUrl, path };
@@ -287,7 +335,7 @@ export async function mediaSave(db: Db, b: Obj) {
   const id = String(b.passeio_id ?? ""), path = String(b.path ?? "");
   if (!path.startsWith(`${id}/`)) throw new HttpError(400, "Arquivo inválido.");
   const { data, error } = await db.from("passeio_midias").insert({
-    passeio_id: id, path, tipo: b.tipo === "video" ? "video" : "foto", legenda: txt(b.legenda, 120),
+    passeio_id: id, path, tipo: "foto", legenda: txt(b.legenda, 120),
   }).select("*").single();
   if (error || !data) throw new HttpError(400, "Não deu para salvar a mídia.");
   return { midia: (await midiasComUrl(db, [data as Obj]))[0] };
@@ -300,4 +348,21 @@ export async function mediaDelete(db: Db, b: Obj) {
     await db.from("passeio_midias").delete().eq("id", data.id);
   }
   return { ok: true };
+}
+
+/** Apaga as fotos de um passeio do servidor (depois de mandar para o tutor pelo WhatsApp). O mapa e o resumo ficam. */
+export async function mediaPurge(db: Db, passeioId: string) {
+  const { data } = await db.from("passeio_midias").select("id, path").eq("passeio_id", passeioId);
+  const paths = (data ?? []).map((m) => m.path);
+  for (let i = 0; i < paths.length; i += 100) await db.storage.from(BUCKET).remove(paths.slice(i, i + 100));
+  await db.from("passeio_midias").delete().eq("passeio_id", passeioId);
+  await db.from("passeio_passeios").update({ midias_apagadas: true }).eq("id", passeioId);
+  return { ok: true, apagadas: paths.length };
+}
+
+/** Segurança do espaço: fotos de passeio finalizado há mais de 7 dias saem sozinhas. */
+async function faxina(db: Db) {
+  const { data } = await db.from("passeio_passeios").select("id").eq("status", "finalizado").eq("midias_apagadas", false)
+    .lt("finalizado_em", new Date(Date.now() - 7 * 86400_000).toISOString()).limit(20);
+  for (const p of data ?? []) await mediaPurge(db, p.id);
 }
