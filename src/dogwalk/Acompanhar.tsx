@@ -130,14 +130,14 @@ export default function Acompanhar({ token, voltar }: { token: string; voltar: (
         {passeio ? (
           <>
             <div className="relative">
-              <Mapa pontos={pontos} aoVivo={aoVivo} seguir={seguir} className="h-[46vh] min-h-[300px] w-full" />
+              <Mapa pontos={pontos} aoVivo={aoVivo} seguir={seguir} status={passeio.status} midias={midias} className="h-[46vh] min-h-[300px] w-full" />
               {aoVivo && (
-                <button onClick={() => setSeguir((x) => !x)} className="absolute left-3 top-3 z-[500] rounded-full bg-white px-3 py-2 text-sm font-extrabold text-teal-escuro shadow-card">
+                <button onClick={() => setSeguir((x) => !x)} className="absolute left-3 top-3 z-10 rounded-full bg-white px-3 py-2 text-sm font-extrabold text-teal-escuro shadow-card">
                   {seguir ? "Seguindo o passeio" : "Seguir de novo"}
                 </button>
               )}
               {aoVivo && !pontos.length && (
-                <div className="absolute inset-x-6 top-1/2 z-[500] -translate-y-1/2 rounded-2xl bg-white/95 px-4 py-3 text-center font-bold text-teal-escuro shadow-card">
+                <div className="absolute inset-x-6 top-1/2 z-10 -translate-y-1/2 rounded-2xl bg-white/95 px-4 py-3 text-center font-bold text-teal-escuro shadow-card">
                   Esperando o primeiro sinal de GPS do passeador…
                 </div>
               )}

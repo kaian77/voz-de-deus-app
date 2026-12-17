@@ -314,7 +314,7 @@ function PasseioAtivo({ passeioId, ag, onFim, avisar }: { passeioId: string; ag:
         </div>
       </div>
 
-      <Mapa pontos={gps.pontos} aoVivo className="h-[38vh] min-h-[260px] w-full overflow-hidden rounded-3xl" />
+      <Mapa pontos={gps.pontos} aoVivo status={passeio.status} midias={midias} className="h-[38vh] min-h-[260px] w-full overflow-hidden rounded-3xl" />
 
       <div className="grid grid-cols-3 gap-2">
         {([["em_andamento", "Andando", Play], ["pausa_agua", "Água", Droplets], ["pausa", "Pausa", Pause]] as const).map(([st, rot, Ic]) => (
@@ -426,7 +426,7 @@ function Resumo({ dados, ag, onFim, avisar }: { dados: { passeio: Passeio; ponto
           </div>
         ))}
       </div>
-      <Mapa pontos={dados.pontos} aoVivo={false} className="h-64 w-full overflow-hidden rounded-3xl" />
+      <Mapa pontos={dados.pontos} aoVivo={false} midias={fotos} className="h-64 w-full overflow-hidden rounded-3xl" />
       {etapa !== "feito" && <Galeria midias={fotos} />}
 
       {etapa === "enviar" && (
@@ -562,7 +562,7 @@ function Historico({ passeios, ags }: { passeios: Passeio[]; ags: Agendamento[] 
             </button>
             {sel && (det ? (
               <div className="space-y-3">
-                <Mapa pontos={det.pontos} aoVivo={false} className="h-60 w-full overflow-hidden rounded-2xl" />
+                <Mapa pontos={det.pontos} aoVivo={false} midias={det.midias} className="h-60 w-full overflow-hidden rounded-2xl" />
                 <Galeria midias={det.midias} />
               </div>
             ) : <Carregando />)}
