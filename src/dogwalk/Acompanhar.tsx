@@ -131,7 +131,7 @@ export default function Acompanhar({ token, voltar }: { token: string; voltar: (
         {passeio ? (
           <>
             <div className="relative">
-              <Mapa pontos={pontos} aoVivo={aoVivo} seguir={seguir} status={passeio.status} midias={midias} className="h-[46vh] min-h-[300px] w-full" />
+              <Mapa pontos={pontos} aoVivo={aoVivo} seguir={seguir} status={passeio.status} midias={midias} replay={!aoVivo} className="h-[52vh] min-h-[320px] w-full" />
               {aoVivo && (
                 <button onClick={() => setSeguir((x) => !x)} className="absolute left-3 top-3 z-10 rounded-full bg-white px-3 py-2 text-sm font-extrabold text-teal-escuro shadow-card">
                   {seguir ? "Seguindo o passeio" : "Seguir de novo"}

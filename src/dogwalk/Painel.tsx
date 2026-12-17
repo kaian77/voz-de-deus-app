@@ -379,8 +379,9 @@ function Resumo({ dados, ag, onFim, avisar }: { dados: { passeio: Passeio; ponto
   const [etapa, setEtapa] = useState<"enviar" | "apagar" | "feito">(p.midias_apagadas ? "feito" : "enviar");
   const [ocupado, setOcupado] = useState(false);
   const texto = ag
-    ? `Passeio do ${ag.pets} finalizado! ${minutos(p.duracao_s ?? 0)}, ${km(p.distancia_m)}.${ag.token ? ` Trajeto no mapa: ${linkTutor(ag.token)}` : ""}`
+    ? `Passeio do ${ag.pets} finalizado! 🐾 ${minutos(p.duracao_s ?? 0)}, ${km(p.distancia_m)}.${ag.token ? ` Veja o passeio no mapa, com as fotos em cada parada: ${linkTutor(ag.token)}` : ""}`
     : "";
+  const [mandouLink, setMandouLink] = useState(false);
   const fotos = dados.midias.filter((m) => m.tipo === "foto");
 
   async function compartilhar() {
@@ -434,29 +435,34 @@ function Resumo({ dados, ag, onFim, avisar }: { dados: { passeio: Passeio; ponto
           </div>
         ))}
       </div>
-      <Mapa pontos={dados.pontos} aoVivo={false} midias={fotos} className="h-64 w-full overflow-hidden rounded-3xl" />
+      <Mapa pontos={dados.pontos} aoVivo={false} midias={fotos} replay className="h-80 w-full overflow-hidden rounded-3xl" />
       {etapa !== "feito" && <Galeria midias={fotos} />}
 
-      {etapa === "enviar" && (
+      {etapa !== "feito" && ag?.token && (
         <>
-          <Botao tipo="verde" className="min-h-[60px] w-full text-lg" disabled={ocupado} onClick={compartilhar}>
-            <Send className="h-5 w-5" />{ocupado ? "Preparando…" : "Mandar resumo e fotos no WhatsApp"}
-          </Botao>
-          <p className="text-center text-[13px] font-semibold text-stone-500">Abre o compartilhar do celular: escolha o WhatsApp e o contato do tutor. Vídeos, mande direto pelo WhatsApp.</p>
+          <a href={waLink(ag.tutor_telefone, texto)} target="_blank" rel="noreferrer" className="block" onClick={() => setMandouLink(true)}>
+            <Botao tipo="verde" className="min-h-[60px] w-full text-lg"><Send className="h-5 w-5" />{mandouLink ? "Mandar o link de novo" : "Mandar o link do passeio pro tutor"}</Botao>
+          </a>
+          <p className="text-center text-[13px] font-semibold text-stone-500">Um link só: o tutor vê o trajeto se desenhando no mapa e cada foto aparecendo no lugar em que foi tirada.</p>
         </>
+      )}
+      {etapa === "enviar" && (
+        <button className="w-full text-center text-sm font-bold text-teal underline" disabled={ocupado} onClick={compartilhar}>
+          {ocupado ? "Preparando…" : "Mandar também as fotos soltas pelo compartilhar"}
+        </button>
       )}
       {etapa === "apagar" && (
         <Card className="space-y-3 text-center">
-          <p className="font-bold text-tinta">Enviou para o tutor? Então já dá para apagar as fotos do servidor e liberar espaço. O mapa e o resumo continuam.</p>
+          <p className="font-bold text-tinta">Fotos enviadas. Se apagar agora do servidor, o link do tutor continua com o mapa, mas o passeio animado fica sem as fotos. Sem apagar, elas somem sozinhas em 7 dias.</p>
           <div className="grid grid-cols-2 gap-2">
-            <Botao tipo="claro" disabled={ocupado} onClick={compartilhar}>Mandar de novo</Botao>
+            <Botao tipo="claro" disabled={ocupado} onClick={() => setEtapa("enviar")}>Deixar no link</Botao>
             <Botao tipo="perigo" disabled={ocupado} onClick={apagar}><Trash2 className="h-4 w-4" />Apagar fotos</Botao>
           </div>
         </Card>
       )}
       {etapa === "feito" && <p className="rounded-2xl bg-folha-claro px-4 py-3 text-center font-bold text-folha">Fotos enviadas e apagadas do servidor.</p>}
       <Botao tipo="claro" className="w-full" onClick={onFim}>Voltar para a agenda</Botao>
-      <p className="text-center text-[13px] font-semibold text-stone-500">Fotos esquecidas no servidor somem sozinhas 7 dias depois do passeio.</p>
+      <p className="text-center text-[13px] font-semibold text-stone-500">As fotos ficam no link por 7 dias e depois somem sozinhas do servidor.</p>
     </div>
   );
 }
