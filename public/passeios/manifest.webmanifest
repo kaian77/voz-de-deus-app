@@ -1,0 +1,16 @@
+{
+  "name": "Passeios para Cães",
+  "short_name": "Passeios",
+  "description": "Agende e acompanhe ao vivo o passeio do seu cão em Brasília.",
+  "start_url": "/passeios",
+  "scope": "/passeios",
+  "display": "standalone",
+  "background_color": "#FAF7F0",
+  "theme_color": "#16697A",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "/passeios/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/passeios/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/passeios/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

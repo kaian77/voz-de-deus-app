@@ -25,6 +25,10 @@
       "destination": "/treino.html"
     },
     {
+      "source": "/passeios",
+      "destination": "/passeios.html"
+    },
+    {
       "source": "/montagem/:slug",
       "destination": "/montagem.html"
     },
@@ -205,7 +209,7 @@
       ]
     },
     {
-      "source": "/((?!crazygames/|treino|bebe|studio/separacao).*)",
+      "source": "/((?!crazygames/|treino|bebe|passeios|studio/separacao).*)",
       "headers": [
         {
           "key": "X-Frame-Options",
@@ -396,6 +400,52 @@
         {
           "key": "Strict-Transport-Security",
           "value": "max-age=63072000; includeSubDomains; preload"
+        }
+      ]
+    },
+    {
+      "source": "/passeios(.html)?",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(self), microphone=(self), geolocation=(self), payment=()"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=63072000; includeSubDomains; preload"
+        }
+      ]
+    },
+    {
+      "source": "/passeios/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        },
+        {
+          "key": "Service-Worker-Allowed",
+          "value": "/passeios"
         }
       ]
     }

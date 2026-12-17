@@ -1,0 +1,17 @@
+@config "../../tailwind.passeios.config.ts";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body { background: #FAF7F0; color: #1E2B2F; font-family: Nunito, system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+body { overscroll-behavior-y: none; }
+input, select, textarea { font-size: 16px; }
+.pc-safe-top { padding-top: env(safe-area-inset-top); }
+.pc-safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 8px); }
+.leaflet-container { font-family: Nunito, system-ui, sans-serif; background: #E9E4D6; }
+.pc-pin { display: grid; place-items: center; }
+@keyframes pc-pulse { 0% { transform: scale(.6); opacity: .7 } 100% { transform: scale(2.2); opacity: 0 } }
+.pc-pulse { animation: pc-pulse 1.8s ease-out infinite; }
+@keyframes pc-in { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
+.pc-in { animation: pc-in .35s ease-out both; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
