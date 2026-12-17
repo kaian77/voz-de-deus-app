@@ -235,7 +235,7 @@ function PasseioAtivo({ passeioId, ag, onFim, avisar }: { passeioId: string; ag:
     api<{ passeio: Passeio; pontos: Ponto[]; midias: Midia[] }>("walk", { passeio_id: passeioId })
       .then((r) => {
         if (!r.passeio) return onFim();
-        if (r.passeio.status === "finalizado") return setResumo(r);
+        if (r.passeio.status === "finalizado") { ativo.set(null); return setResumo(r); }
         setPasseio(r.passeio);
         setMidias(r.midias);
         carregarPontos(r.pontos);
@@ -278,6 +278,7 @@ function PasseioAtivo({ passeioId, ag, onFim, avisar }: { passeioId: string; ag:
       await gps.enviar();
       gps.parar();
       const r = await api<{ passeio: Passeio; pontos: Ponto[]; midias: Midia[] }>("finish", { passeio_id: passeioId });
+      ativo.set(null);
       setResumo(r);
       setConfirmarFim(false);
     } catch (e) {
@@ -379,8 +380,9 @@ function Resumo({ dados, ag, onFim, avisar }: { dados: { passeio: Passeio; ponto
   const [etapa, setEtapa] = useState<"enviar" | "apagar" | "feito">(p.midias_apagadas ? "feito" : "enviar");
   const [ocupado, setOcupado] = useState(false);
   const texto = ag
-    ? `Passeio do ${ag.pets} finalizado! ${minutos(p.duracao_s ?? 0)}, ${km(p.distancia_m)}.${ag.token ? ` Trajeto no mapa: ${linkTutor(ag.token)}` : ""}`
+    ? `Passeio do ${ag.pets} finalizado! 🐾 ${minutos(p.duracao_s ?? 0)}, ${km(p.distancia_m)}.${ag.token ? ` Veja o passeio no mapa, com as fotos em cada parada: ${linkTutor(ag.token)}` : ""}`
     : "";
+  const [mandouLink, setMandouLink] = useState(false);
   const fotos = dados.midias.filter((m) => m.tipo === "foto");
 
   async function compartilhar() {
@@ -434,29 +436,34 @@ function Resumo({ dados, ag, onFim, avisar }: { dados: { passeio: Passeio; ponto
           </div>
         ))}
       </div>
-      <Mapa pontos={dados.pontos} aoVivo={false} midias={fotos} className="h-64 w-full overflow-hidden rounded-3xl" />
+      <Mapa pontos={dados.pontos} aoVivo={false} midias={fotos} replay className="h-80 w-full overflow-hidden rounded-3xl" />
       {etapa !== "feito" && <Galeria midias={fotos} />}
 
-      {etapa === "enviar" && (
+      {etapa !== "feito" && ag?.token && (
         <>
-          <Botao tipo="verde" className="min-h-[60px] w-full text-lg" disabled={ocupado} onClick={compartilhar}>
-            <Send className="h-5 w-5" />{ocupado ? "Preparando…" : "Mandar resumo e fotos no WhatsApp"}
-          </Botao>
-          <p className="text-center text-[13px] font-semibold text-stone-500">Abre o compartilhar do celular: escolha o WhatsApp e o contato do tutor. Vídeos, mande direto pelo WhatsApp.</p>
+          <a href={waLink(ag.tutor_telefone, texto)} target="_blank" rel="noreferrer" className="block" onClick={() => setMandouLink(true)}>
+            <Botao tipo="verde" className="min-h-[60px] w-full text-lg"><Send className="h-5 w-5" />{mandouLink ? "Mandar o link de novo" : "Mandar o link do passeio pro tutor"}</Botao>
+          </a>
+          <p className="text-center text-[13px] font-semibold text-stone-500">Um link só: o tutor vê o trajeto se desenhando no mapa e cada foto aparecendo no lugar em que foi tirada.</p>
         </>
+      )}
+      {etapa === "enviar" && (
+        <button className="w-full text-center text-sm font-bold text-teal underline" disabled={ocupado} onClick={compartilhar}>
+          {ocupado ? "Preparando…" : "Mandar também as fotos soltas pelo compartilhar"}
+        </button>
       )}
       {etapa === "apagar" && (
         <Card className="space-y-3 text-center">
-          <p className="font-bold text-tinta">Enviou para o tutor? Então já dá para apagar as fotos do servidor e liberar espaço. O mapa e o resumo continuam.</p>
+          <p className="font-bold text-tinta">Fotos enviadas. Se apagar agora do servidor, o link do tutor continua com o mapa, mas o passeio animado fica sem as fotos. Sem apagar, elas somem sozinhas em 7 dias.</p>
           <div className="grid grid-cols-2 gap-2">
-            <Botao tipo="claro" disabled={ocupado} onClick={compartilhar}>Mandar de novo</Botao>
+            <Botao tipo="claro" disabled={ocupado} onClick={() => setEtapa("enviar")}>Deixar no link</Botao>
             <Botao tipo="perigo" disabled={ocupado} onClick={apagar}><Trash2 className="h-4 w-4" />Apagar fotos</Botao>
           </div>
         </Card>
       )}
       {etapa === "feito" && <p className="rounded-2xl bg-folha-claro px-4 py-3 text-center font-bold text-folha">Fotos enviadas e apagadas do servidor.</p>}
       <Botao tipo="claro" className="w-full" onClick={onFim}>Voltar para a agenda</Botao>
-      <p className="text-center text-[13px] font-semibold text-stone-500">Fotos esquecidas no servidor somem sozinhas 7 dias depois do passeio.</p>
+      <p className="text-center text-[13px] font-semibold text-stone-500">As fotos ficam no link por 7 dias e depois somem sozinhas do servidor.</p>
     </div>
   );
 }
@@ -539,7 +546,19 @@ function DiaHorarios({ dia, horas, ocupados, onSalvar, ocupado }: {
 }
 
 // ---------------------------------------------------------------- histórico
-function Historico({ passeios, ags }: { passeios: Passeio[]; ags: Agendamento[] }) {
+function Historico({ passeios, ags, recarregar, avisar }: { passeios: Passeio[]; ags: Agendamento[]; recarregar: () => Promise<void>; avisar: (m: string) => void }) {
+  const [excluir, setExcluir] = useState<string | "todos" | null>(null);
+  const [apagando, setApagando] = useState(false);
+  async function confirmarExcluir() {
+    setApagando(true);
+    try {
+      const r = await api<{ excluidos: number }>("walk_delete", excluir === "todos" ? { todos: true } : { passeio_id: excluir });
+      if (excluir === aberto) setAberto(null);
+      setExcluir(null);
+      await recarregar();
+      avisar(r.excluidos === 1 ? "Passeio excluído." : `${r.excluidos} passeios excluídos.`);
+    } catch (e) { avisar((e as Error).message); } finally { setApagando(false); }
+  }
   const [aberto, setAberto] = useState<string | null>(null);
   const [det, setDet] = useState<{ pontos: Ponto[]; midias: Midia[] } | null>(null);
   const feitos = passeios.filter((p) => p.status === "finalizado");
@@ -572,11 +591,24 @@ function Historico({ passeios, ags }: { passeios: Passeio[]; ags: Agendamento[] 
               <div className="space-y-3">
                 <Mapa pontos={det.pontos} aoVivo={false} midias={det.midias} className="h-60 w-full overflow-hidden rounded-2xl" />
                 <Galeria midias={det.midias} />
+                <button className="flex w-full items-center justify-center gap-1.5 rounded-2xl py-2 text-sm font-bold text-red-700" onClick={() => setExcluir(p.id)}>
+                  <Trash2 className="h-4 w-4" />Excluir este passeio
+                </button>
               </div>
             ) : <Carregando />)}
           </Card>
         );
       })}
+      {feitos.length > 0 && (
+        <Botao tipo="perigo" className="w-full" onClick={() => setExcluir("todos")}><Trash2 className="h-4 w-4" />Excluir todos os passeios finalizados</Botao>
+      )}
+      <Folha aberta={!!excluir} onFechar={() => setExcluir(null)} titulo={excluir === "todos" ? `Excluir ${feitos.length} passeios?` : "Excluir este passeio?"}>
+        <p className="mb-4 font-semibold text-stone-600">Apaga do servidor o mapa, os pontos do GPS e as fotos{excluir === "todos" ? " de todos os passeios finalizados" : ""}. O link do tutor para de mostrar o passeio. Não dá para desfazer. Os agendamentos continuam na agenda.</p>
+        <div className="grid grid-cols-2 gap-2">
+          <Botao tipo="claro" onClick={() => setExcluir(null)}>Cancelar</Botao>
+          <Botao tipo="perigo" disabled={apagando} onClick={confirmarExcluir}>{apagando ? "Excluindo…" : "Excluir"}</Botao>
+        </div>
+      </Folha>
     </div>
   );
 }
@@ -632,9 +664,18 @@ export default function Painel() {
   if (!logado) return <Entrar onOk={() => setLogado(true)} />;
 
   async function iniciar(a: Agendamento) {
-    if (passeioId && a.passeio_id !== passeioId) { setAba("passeio"); return setAviso("Finalize o passeio em andamento antes de começar outro."); }
     setOcupado(true);
     try {
+      if (passeioId && a.passeio_id !== passeioId) {
+        // o passeio guardado no aparelho pode já estar finalizado (ex.: saiu do resumo pela barra de baixo)
+        const atual = await api<{ passeio: Passeio | null }>("walk", { passeio_id: passeioId }).catch(() => null);
+        if (atual?.passeio && atual.passeio.status !== "finalizado") {
+          setAba("passeio");
+          return setAviso("Finalize o passeio em andamento antes de começar outro.");
+        }
+        ativo.set(null);
+        setPasseioId(null);
+      }
       const r = await api<{ passeio: Passeio }>("start", { agendamento_id: a.id });
       ativo.set(r.passeio.id);
       setPasseioId(r.passeio.id);
@@ -693,7 +734,7 @@ export default function Painel() {
             </Card>
           )}
         </div>
-        {aba === "historico" && (dados ? <Historico passeios={dados.passeios} ags={dados.agendamentos} /> : <Carregando />)}
+        {aba === "historico" && (dados ? <Historico passeios={dados.passeios} ags={dados.agendamentos} recarregar={carregar} avisar={avisar} /> : <Carregando />)}
         {aba === "ajustes" && <Ajustes avisar={avisar} sair={() => { api("logout").catch(() => {}); sessao.set(""); setLogado(false); }} />}
       </main>
       <nav className="pc-safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-teal-claro bg-white/95 backdrop-blur">

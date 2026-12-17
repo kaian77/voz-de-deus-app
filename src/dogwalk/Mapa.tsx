@@ -62,13 +62,23 @@ function linha(pontos: Ponto[]): GeoJSON.Feature<GeoJSON.LineString> {
   return { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: pontos.map((p) => [p.longitude, p.latitude]) } };
 }
 
-/** Ponto do trajeto mais próximo da hora em que a foto foi enviada */
+/** Índice do ponto do trajeto mais próximo da hora em que a foto foi enviada */
+function indiceFoto(pontos: Ponto[], quando: string) {
+  const t = new Date(quando).getTime();
+  let melhor = 0;
+  for (let i = 1; i < pontos.length; i++) if (Math.abs(pontos[i].ts - t) < Math.abs(pontos[melhor].ts - t)) melhor = i;
+  return melhor;
+}
 function ondeFoi(pontos: Ponto[], quando: string): [number, number] | null {
   if (!pontos.length) return null;
-  const t = new Date(quando).getTime();
-  let melhor = pontos[0];
-  for (const p of pontos) if (Math.abs(p.ts - t) < Math.abs(melhor.ts - t)) melhor = p;
-  return [melhor.longitude, melhor.latitude];
+  const p = pontos[indiceFoto(pontos, quando)];
+  return [p.longitude, p.latitude];
+}
+
+function metros(a: [number, number], b: [number, number]) {
+  const rad = (x: number) => (x * Math.PI) / 180;
+  const h = Math.sin(rad(b[1] - a[1]) / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(rad(b[0] - a[0]) / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(h));
 }
 
 interface Props {
@@ -78,6 +88,8 @@ interface Props {
   seguir?: boolean;
   status?: StatusPasseio;
   midias?: Midia[];
+  /** passeio terminado: mostra o "replay" (o trajeto vai se desenhando e as fotos aparecem onde foram tiradas) */
+  replay?: boolean;
 }
 
 /**
@@ -90,12 +102,17 @@ export default function Mapa(props: Props) {
   return <MapaDesenho {...props} onFalha={() => setFalhou(true)} />;
 }
 
-function MapaDesenho({ pontos, aoVivo, className = "", seguir = true, status, midias = [], onFalha }: Props & { onFalha: () => void }) {
+function MapaDesenho({ pontos, aoVivo, className = "", seguir = true, status, midias = [], replay = false, onFalha }: Props & { onFalha: () => void }) {
   const div = useRef<HTMLDivElement>(null);
   const ref = useRef<{ map: maplibregl.Map; cao: maplibregl.Marker; caoEl: HTMLDivElement; inicio: maplibregl.Marker; fim: maplibregl.Marker; pronto: boolean; enquadrou: boolean; pos: [number, number] | null; anim: number } | null>(null);
   const fotos = useRef(new Map<string, maplibregl.Marker>());
   const [pronto, setPronto] = useState(false);
   const [aberta, setAberta] = useState<Midia | null>(null);
+  const [rodada, setRodada] = useState(0); // cada número novo = toca o replay de novo
+  const [tocando, setTocando] = useState(false);
+  const [vendo, setVendo] = useState<Midia | null>(null); // foto aberta no meio do replay
+  const tocandoRef = useRef(false);
+  const pular = useRef<() => void>(() => {});
 
   useEffect(() => {
     if (!div.current) return;
@@ -153,7 +170,7 @@ function MapaDesenho({ pontos, aoVivo, className = "", seguir = true, status, mi
   // trajeto, cachorrinho e marcos
   useEffect(() => {
     const m = ref.current;
-    if (!m || !pronto) return;
+    if (!m || !pronto || tocandoRef.current) return;
     (m.map.getSource("rota") as GeoJSONSource | undefined)?.setData(linha(pontos));
     if (!pontos.length) {
       m.cao.remove(); m.inicio.remove(); m.fim.remove();
@@ -223,7 +240,7 @@ function MapaDesenho({ pontos, aoVivo, className = "", seguir = true, status, mi
   );
   useEffect(() => {
     const m = ref.current;
-    if (!m || !pronto) return;
+    if (!m || !pronto || tocandoRef.current) return;
     const vistos = new Set<string>();
     for (const { f, lngLat } of posFotos) {
       if (!lngLat) continue;
@@ -243,15 +260,136 @@ function MapaDesenho({ pontos, aoVivo, className = "", seguir = true, status, mi
     for (const [id, mk] of fotos.current) if (!vistos.has(id)) { mk.remove(); fotos.current.delete(id); }
   }, [posFotos, pronto]);
 
+  // replay: começa sozinho uma vez quando o mapa fica pronto
+  const podeReplay = replay && !aoVivo && pontos.length > 1;
+  useEffect(() => {
+    if (podeReplay && pronto && rodada === 0) setRodada(1);
+  }, [podeReplay, pronto, rodada]);
+
+  useEffect(() => {
+    const m = ref.current;
+    if (!m || !pronto || !rodada || pontos.length < 2) return;
+    const coords = pontos.map((p) => [p.longitude, p.latitude] as [number, number]);
+    const acum = [0];
+    for (let i = 1; i < coords.length; i++) acum.push(acum[i - 1] + metros(coords[i - 1], coords[i]));
+    const total = acum[acum.length - 1] || 1;
+    // ~7 s por km, entre 10 e 24 s (fora as paradas nas fotos)
+    const dur = Math.min(24000, Math.max(10000, (total / 1000) * 7000));
+    const paradas = midias.filter((f) => f.tipo === "foto" && f.url)
+      .map((f) => ({ f, em: acum[indiceFoto(pontos, f.created_at)] }))
+      .sort((a, b) => a.em - b.em);
+    const src = m.map.getSource("rota") as GeoJSONSource | undefined;
+
+    tocandoRef.current = true;
+    setTocando(true);
+    setVendo(null);
+    fotos.current.forEach((mk) => mk.remove());
+    m.fim.remove();
+    m.inicio.setLngLat(coords[0]).addTo(m.map);
+    m.cao.setLngLat(coords[0]).addTo(m.map);
+    m.caoEl.querySelector<HTMLDivElement>(".pc-balao")!.hidden = true;
+    m.caoEl.classList.add("pc-andando");
+    src?.setData(linha([]));
+    m.map.jumpTo({ center: coords[0], zoom: total > 4000 ? 14.6 : total > 1500 ? 15.4 : 16.3 });
+
+    let raf = 0, espera = 0, andado = 0, ultimo = 0, prox = 0, acabou = false;
+    const posEm = (d: number): { i: number; p: [number, number] } => {
+      let i = 1;
+      while (i < acum.length - 1 && acum[i] < d) i++;
+      const a = acum[i - 1], b = acum[i];
+      const k = b > a ? Math.min(1, Math.max(0, (d - a) / (b - a))) : 1;
+      return { i, p: [coords[i - 1][0] + (coords[i][0] - coords[i - 1][0]) * k, coords[i - 1][1] + (coords[i][1] - coords[i - 1][1]) * k] };
+    };
+    const desenha = (d: number) => {
+      const { i, p } = posEm(d);
+      src?.setData({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [...coords.slice(0, i), p] } });
+      const antes = m.pos;
+      if (antes && Math.abs(p[0] - antes[0]) > 1e-7) m.caoEl.classList.toggle("pc-esquerda", p[0] < antes[0]);
+      m.pos = p;
+      m.cao.setLngLat(p);
+      m.map.setCenter(p);
+    };
+    const mostraFoto = (f: Midia) => {
+      const ll = ondeFoi(pontos, f.created_at);
+      const mk = fotos.current.get(f.id);
+      if (ll && mk) mk.setLngLat(ll).addTo(m.map);
+    };
+    const fim = () => {
+      if (acabou) return;
+      acabou = true;
+      cancelAnimationFrame(raf);
+      clearTimeout(espera);
+      src?.setData(linha(pontos));
+      paradas.forEach(({ f }) => mostraFoto(f));
+      m.cao.remove();
+      m.caoEl.classList.remove("pc-andando");
+      m.fim.setLngLat(coords[coords.length - 1]).addTo(m.map);
+      const b = new maplibregl.LngLatBounds(coords[0], coords[0]);
+      coords.forEach((c) => b.extend(c));
+      m.map.fitBounds(b, { padding: 50, maxZoom: 17, duration: 1200 });
+      tocandoRef.current = false;
+      setTocando(false);
+      setVendo(null);
+    };
+    pular.current = fim;
+    const quadro = (agora: number) => {
+      if (!ultimo) ultimo = agora;
+      andado = Math.min(total, andado + ((agora - ultimo) / dur) * total);
+      ultimo = agora;
+      const parada = paradas[prox];
+      if (parada && andado >= parada.em) {
+        // chegou onde a foto foi tirada: para, mostra a foto e segue
+        andado = parada.em;
+        desenha(andado);
+        prox++;
+        mostraFoto(parada.f);
+        m.caoEl.classList.remove("pc-andando");
+        setVendo(parada.f);
+        espera = window.setTimeout(() => {
+          setVendo(null);
+          m.caoEl.classList.add("pc-andando");
+          ultimo = 0;
+          raf = requestAnimationFrame(quadro);
+        }, 2800);
+        return;
+      }
+      desenha(andado);
+      if (andado >= total) { espera = window.setTimeout(fim, 700); return; }
+      raf = requestAnimationFrame(quadro);
+    };
+    espera = window.setTimeout(() => { raf = requestAnimationFrame(quadro); }, 600);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(espera);
+      if (!acabou) { tocandoRef.current = false; setTocando(false); setVendo(null); }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rodada, pronto]);
+
   return (
-    <>
-      <div ref={div} className={`pc-mapa isolate z-0 ${className}`} />
+    <div className={`relative isolate z-0 ${className}`}>
+      <div ref={div} className="pc-mapa h-full w-full" />
+      {vendo && (
+        <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-6">
+          <figure key={vendo.id} className="pc-polaroide w-[min(78%,300px)] rounded-2xl bg-white p-2 pb-3">
+            <img src={vendo.url} alt="" className="aspect-[4/5] w-full rounded-xl object-cover" />
+            {vendo.legenda && <figcaption className="mt-2 text-center font-extrabold leading-tight text-teal-escuro">{vendo.legenda}</figcaption>}
+          </figure>
+        </div>
+      )}
+      {podeReplay && pronto && rodada > 0 && (
+        tocando ? (
+          <button onClick={() => pular.current()} className="absolute right-3 top-3 z-20 rounded-full bg-white/95 px-3 py-1.5 text-sm font-extrabold text-teal-escuro shadow-card">Pular ⏭</button>
+        ) : (
+          <button onClick={() => setRodada((n) => n + 1)} className="absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-full border-2 border-[#6B4F35] bg-sol px-4 py-2 font-extrabold text-teal-escuro shadow-[2px_2px_0_#6B4F35]">▶ Ver o passeio de novo</button>
+        )
+      )}
       {aberta && (
         <div className="fixed inset-0 z-[70] grid place-items-center bg-black/90 p-3" onClick={() => setAberta(null)}>
           <img src={aberta.url} alt={aberta.legenda} className="max-h-[85vh] max-w-full rounded-2xl" />
           <p className="absolute bottom-8 left-0 right-0 text-center font-bold text-white">{aberta.legenda}</p>
         </div>
       )}
-    </>
+    </div>
   );
 }

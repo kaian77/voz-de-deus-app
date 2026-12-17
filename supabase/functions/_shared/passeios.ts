@@ -370,6 +370,26 @@ export async function mediaPurge(db: Db, passeioId: string) {
   return { ok: true, apagadas: paths.length };
 }
 
+/** Exclui passeios finalizados de vez: fotos do storage, pontos do GPS e o passeio (o agendamento fica, sem o passeio). */
+export async function walkDelete(db: Db, b: Obj) {
+  let ids: string[] = [];
+  if (b.todos) {
+    const { data } = await db.from("passeio_passeios").select("id").eq("status", "finalizado").limit(500);
+    ids = (data ?? []).map((p) => p.id);
+  } else {
+    const { data } = await db.from("passeio_passeios").select("id, status").eq("id", String(b.passeio_id ?? "")).maybeSingle();
+    if (!data) throw new HttpError(404, "Passeio não encontrado.");
+    if (data.status !== "finalizado") throw new HttpError(400, "Finalize o passeio antes de excluir.");
+    ids = [data.id];
+  }
+  for (const id of ids) {
+    await mediaPurge(db, id);
+    await db.from("passeio_agendamentos").update({ passeio_id: null }).eq("passeio_id", id);
+    await db.from("passeio_passeios").delete().eq("id", id); // pontos e fotos saem junto (on delete cascade)
+  }
+  return { ok: true, excluidos: ids.length };
+}
+
 /** Segurança do espaço: fotos de passeio finalizado há mais de 7 dias saem sozinhas. */
 async function faxina(db: Db) {
   const { data } = await db.from("passeio_passeios").select("id").eq("status", "finalizado").eq("midias_apagadas", false)

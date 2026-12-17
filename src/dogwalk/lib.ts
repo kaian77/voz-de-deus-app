@@ -104,12 +104,12 @@ export const linkTutor = (token: string) => `${location.origin}/passeios?t=${tok
 export async function comprimirFoto(f: File): Promise<Blob> {
   try {
     const bmp = await createImageBitmap(f, { imageOrientation: "from-image" } as ImageBitmapOptions);
-    const esc = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const esc = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
     const c = document.createElement("canvas");
     c.width = Math.round(bmp.width * esc);
     c.height = Math.round(bmp.height * esc);
     c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
-    return await new Promise((res) => c.toBlob((b) => res(b ?? f), "image/jpeg", 0.82));
+    return await new Promise((res) => c.toBlob((b) => res(b ?? f), "image/jpeg", 0.78));
   } catch {
     return f;
   }
