@@ -235,7 +235,7 @@ function PasseioAtivo({ passeioId, ag, onFim, avisar }: { passeioId: string; ag:
     api<{ passeio: Passeio; pontos: Ponto[]; midias: Midia[] }>("walk", { passeio_id: passeioId })
       .then((r) => {
         if (!r.passeio) return onFim();
-        if (r.passeio.status === "finalizado") return setResumo(r);
+        if (r.passeio.status === "finalizado") { ativo.set(null); return setResumo(r); }
         setPasseio(r.passeio);
         setMidias(r.midias);
         carregarPontos(r.pontos);
@@ -278,6 +278,7 @@ function PasseioAtivo({ passeioId, ag, onFim, avisar }: { passeioId: string; ag:
       await gps.enviar();
       gps.parar();
       const r = await api<{ passeio: Passeio; pontos: Ponto[]; midias: Midia[] }>("finish", { passeio_id: passeioId });
+      ativo.set(null);
       setResumo(r);
       setConfirmarFim(false);
     } catch (e) {
@@ -632,9 +633,18 @@ export default function Painel() {
   if (!logado) return <Entrar onOk={() => setLogado(true)} />;
 
   async function iniciar(a: Agendamento) {
-    if (passeioId && a.passeio_id !== passeioId) { setAba("passeio"); return setAviso("Finalize o passeio em andamento antes de começar outro."); }
     setOcupado(true);
     try {
+      if (passeioId && a.passeio_id !== passeioId) {
+        // o passeio guardado no aparelho pode já estar finalizado (ex.: saiu do resumo pela barra de baixo)
+        const atual = await api<{ passeio: Passeio | null }>("walk", { passeio_id: passeioId }).catch(() => null);
+        if (atual?.passeio && atual.passeio.status !== "finalizado") {
+          setAba("passeio");
+          return setAviso("Finalize o passeio em andamento antes de começar outro.");
+        }
+        ativo.set(null);
+        setPasseioId(null);
+      }
       const r = await api<{ passeio: Passeio }>("start", { agendamento_id: a.id });
       ativo.set(r.passeio.id);
       setPasseioId(r.passeio.id);
