@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CalendarPlus, Check, ChevronRight, Copy, MapPin, PawPrint, Radio } from "lucide-react";
 import { api, brl, COR_AG, dataBR, diaCurto, linkTutor, meusTokens, ROT_AG, SERVICOS, servico, waLink } from "./lib";
 import type { Agendamento, Passeio, ServicoId } from "./types";
+import Pagamento, { useInfo } from "./Pagamento";
 import { Aviso, Botao, Campo, Card, Carregando, inputCls, Logo, Pata, Pilula, Topo } from "./ui";
 
 function Ilustracao() {
@@ -88,7 +89,8 @@ function SeletorHorario({ data, horario, onEscolher }: { data: string; horario: 
   );
 }
 
-function FormAgendar({ onAgendado }: { onAgendado: (token: string) => void }) {
+function FormAgendar({ onAgendado }: { onAgendado: (token: string, ag: Agendamento) => void }) {
+  const info = useInfo();
   const [f, setF] = useState({
     servico: "avulso" as ServicoId, pets: "", raca_porte: "", endereco: "", data: "", horario: "", observacoes: "", tutor_nome: "", tutor_telefone: "",
   });
@@ -101,11 +103,17 @@ function FormAgendar({ onAgendado }: { onAgendado: (token: string) => void }) {
     setErro("");
     if (!f.horario) return setErro("Escolha o dia e o horário.");
     setEnviando(true);
+    // abre a aba do pagamento já no toque (depois da resposta o celular bloquearia a janela nova)
+    let aba: Window | null = null;
+    try { aba = window.open("about:blank", "_blank"); } catch { aba = null; }
     try {
-      const r = await api<{ token: string }>("book", f);
+      const r = await api<{ token: string; agendamento: Agendamento }>("book", f);
       meusTokens.add(r.token);
-      onAgendado(r.token);
+      const link = info?.pagamento || "https://link.mercadopago.com.br/passeiosdog";
+      if (aba) aba.location.href = link;
+      onAgendado(r.token, r.agendamento);
     } catch (x) {
+      aba?.close();
       setErro((x as Error).message);
     } finally {
       setEnviando(false);
@@ -176,21 +184,23 @@ function FormAgendar({ onAgendado }: { onAgendado: (token: string) => void }) {
       {erro && <p className="rounded-2xl bg-red-50 px-4 py-3 font-bold text-red-700">{erro}</p>}
       <div>
         <Botao type="submit" tipo="sol" className="w-full text-lg shadow-lg" disabled={enviando}>
-          <CalendarPlus className="h-5 w-5" /> {enviando ? "Enviando…" : f.horario ? `Confirmar ${dataBR(f.data)} às ${f.horario}` : `Confirmar agendamento · ${brl(servico(f.servico).preco)}`}
+          <CalendarPlus className="h-5 w-5" /> {enviando ? "Enviando…" : f.horario ? `Confirmar e pagar ${brl(servico(f.servico).preco)}` : `Confirmar agendamento · ${brl(servico(f.servico).preco)}`}
         </Botao>
       </div>
     </form>
   );
 }
 
-function Agendado({ token, onVer }: { token: string; onVer: () => void }) {
+function Agendado({ token, ag, onVer }: { token: string; ag: Agendamento; onVer: () => void }) {
   const [copiado, setCopiado] = useState(false);
   const link = linkTutor(token);
   return (
     <Card className="pc-in space-y-4 text-center">
       <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-folha-claro text-folha"><Check className="h-9 w-9" /></span>
       <h2 className="font-titulo text-[28px] font-extrabold leading-tight text-teal-escuro">Pedido enviado!</h2>
-      <p className="font-semibold text-stone-600">Status: <b className="text-sol-escuro">Pendente</b>. O passeador confirma pelo WhatsApp. No dia, é por este link que você acompanha o passeio ao vivo:</p>
+      <p className="font-semibold text-stone-600">{ag.pets} · {dataBR(ag.data, true)} às {ag.horario}. Abrimos o Mercado Pago em outra aba: pague e mande o comprovante no WhatsApp.</p>
+      <div className="text-left"><Pagamento ag={ag} token={token} /></div>
+      <p className="font-semibold text-stone-600">No dia, é por este link que você acompanha o passeio ao vivo:</p>
       <div className="break-all rounded-2xl bg-teal-claro px-3 py-3 text-sm font-bold text-teal-escuro">{link}</div>
       <div className="grid grid-cols-2 gap-2">
         <Botao tipo="claro" onClick={async () => { try { await navigator.clipboard.writeText(link); setCopiado(true); } catch { /* sem permissão */ } }}>
@@ -259,6 +269,7 @@ function MeusPasseios({ abrir }: { abrir: (token: string) => void }) {
               <div className="truncate text-sm font-semibold text-stone-500"><MapPin className="mr-0.5 inline h-3.5 w-3.5" />{a.endereco}</div>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 <Pilula className={COR_AG[a.status]}>{ROT_AG[a.status]}</Pilula>
+                {a.status !== "cancelado" && <Pilula className={a.pago ? "bg-folha-claro text-folha" : "bg-sol-claro text-sol-escuro"}>{a.pago ? "Pago" : "Falta pagar"}</Pilula>}
                 {feitos > 0 && <Pilula className="bg-creme text-teal-escuro">{feitos} {feitos === 1 ? "passeio feito" : "passeios feitos"}</Pilula>}
               </div>
             </div>
@@ -273,6 +284,7 @@ function MeusPasseios({ abrir }: { abrir: (token: string) => void }) {
 export default function Tutor({ abrir }: { abrir: (token: string) => void }) {
   const [aba, setAba] = useState<"agendar" | "meus">(() => (meusTokens.get().length ? "meus" : "agendar"));
   const [feito, setFeito] = useState("");
+  const [agFeito, setAgFeito] = useState<Agendamento | null>(null);
   const [aviso, setAviso] = useState("");
 
   return (
@@ -291,7 +303,7 @@ export default function Tutor({ abrir }: { abrir: (token: string) => void }) {
       )}
       <main className="mx-auto max-w-xl px-4 pt-5">
         {aba === "agendar" ? (
-          feito ? <Agendado token={feito} onVer={() => abrir(feito)} /> : <FormAgendar onAgendado={(t) => { setFeito(t); scrollTo({ top: 0 }); }} />
+          feito && agFeito ? <Agendado token={feito} ag={agFeito} onVer={() => abrir(feito)} /> : <FormAgendar onAgendado={(t, a) => { setFeito(t); setAgFeito(a); scrollTo({ top: 0 }); }} />
         ) : (
           <MeusPasseios abrir={abrir} />
         )}

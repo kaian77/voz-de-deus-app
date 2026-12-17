@@ -76,7 +76,7 @@ function Entrar({ onOk }: { onOk: () => void }) {
 }
 
 // ---------------------------------------------------------------- cartão de agendamento
-function CartaoAg({ a, onIniciar, onStatus, ocupado }: { a: Agendamento; onIniciar?: () => void; onStatus: (s: string) => void; ocupado: boolean }) {
+function CartaoAg({ a, onIniciar, onStatus, onPago, ocupado }: { a: Agendamento; onIniciar?: () => void; onStatus: (s: string) => void; onPago: (p: boolean) => void; ocupado: boolean }) {
   const [aberto, setAberto] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const s = servico(a.servico);
@@ -90,7 +90,10 @@ function CartaoAg({ a, onIniciar, onStatus, ocupado }: { a: Agendamento; onInici
           <div className="truncate text-sm font-bold text-stone-500">{s.nome}{a.raca_porte ? ` · ${a.raca_porte}` : ""}</div>
           <div className="truncate text-sm font-semibold text-stone-500"><MapPin className="mr-0.5 inline h-3.5 w-3.5" />{a.endereco}</div>
         </div>
-        <Pilula className={`shrink-0 ${COR_AG[a.status]}`}>{ROT_AG[a.status].replace("Aguardando confirmação", "Pendente")}</Pilula>
+        <span className="flex shrink-0 flex-col items-end gap-1">
+          <Pilula className={COR_AG[a.status]}>{ROT_AG[a.status].replace("Aguardando confirmação", "Pendente")}</Pilula>
+          {a.status !== "cancelado" && <Pilula className={a.pago ? "bg-folha-claro text-folha" : "bg-red-50 text-red-700"}>{a.pago ? "Pago" : "Não pago"}</Pilula>}
+        </span>
       </button>
       {aberto && (
         <div className="pc-in space-y-2 rounded-2xl bg-creme p-3 text-[15px] font-semibold text-stone-700">
@@ -98,6 +101,11 @@ function CartaoAg({ a, onIniciar, onStatus, ocupado }: { a: Agendamento; onInici
           <p><b>Data:</b> {dataBR(a.data, true)} às {a.horario}</p>
           {a.observacoes && <p><b>Obs.:</b> {a.observacoes}</p>}
           <div className="flex flex-wrap gap-2 pt-1">
+            {a.status !== "cancelado" && (
+              <button className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3 font-bold ${a.pago ? "bg-white text-stone-600" : "bg-folha text-white"}`} disabled={ocupado} onClick={() => onPago(!a.pago)}>
+                <Check className="h-4 w-4" />{a.pago ? "Desmarcar pago" : "Recebi o pagamento"}
+              </button>
+            )}
             <a className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white px-3 font-bold text-teal-escuro" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a.endereco + ", Brasília - DF")}`} target="_blank" rel="noreferrer">
               <Navigation className="h-4 w-4" />Rota
             </a>
@@ -133,9 +141,9 @@ function CartaoAg({ a, onIniciar, onStatus, ocupado }: { a: Agendamento; onInici
 }
 
 // ---------------------------------------------------------------- agenda
-function Agenda({ ags, horarios, onHorarios, onIniciar, onStatus, ocupado }: {
+function Agenda({ ags, horarios, onHorarios, onIniciar, onStatus, onPago, ocupado }: {
   ags: Agendamento[]; horarios: Record<string, string[]>; onHorarios: (dias: Record<string, string[]>) => Promise<void>;
-  onIniciar: (a: Agendamento) => void; onStatus: (a: Agendamento, s: string) => void; ocupado: boolean;
+  onIniciar: (a: Agendamento) => void; onStatus: (a: Agendamento, s: string) => void; onPago: (a: Agendamento, p: boolean) => void; ocupado: boolean;
 }) {
   const hoje = hojeBR();
   const [dia, setDia] = useState(hoje);
@@ -149,7 +157,7 @@ function Agenda({ ags, horarios, onHorarios, onIniciar, onStatus, ocupado }: {
           {titulo}{lista.length > 0 && <span className="rounded-full bg-teal px-2.5 text-base text-white">{lista.length}</span>}
         </h2>
         {lista.length ? lista.map((a) => (
-          <CartaoAg key={a.id} a={a} ocupado={ocupado} onStatus={(s) => onStatus(a, s)} onIniciar={iniciar ? () => onIniciar(a) : undefined} />
+          <CartaoAg key={a.id} a={a} ocupado={ocupado} onStatus={(s) => onStatus(a, s)} onPago={(p) => onPago(a, p)} onIniciar={iniciar ? () => onIniciar(a) : undefined} />
         )) : <p className="rounded-2xl bg-white/70 px-4 py-5 text-center font-semibold text-stone-500">{vazio}</p>}
       </section>
     ) : null;
@@ -575,12 +583,15 @@ function Historico({ passeios, ags }: { passeios: Passeio[]; ags: Agendamento[] 
 
 // ---------------------------------------------------------------- ajustes
 function Ajustes({ sair, avisar }: { sair: () => void; avisar: (m: string) => void }) {
-  const [f, setF] = useState({ nome: "", whatsapp: "", pass: "" });
-  useEffect(() => { api<{ nome: string; whatsapp: string }>("info").then((i) => setF((x) => ({ ...x, nome: i.nome, whatsapp: i.whatsapp }))).catch(() => {}); }, []);
+  const [f, setF] = useState({ nome: "", whatsapp: "", pagamento: "", pass: "" });
+  useEffect(() => { api<{ nome: string; whatsapp: string; pagamento: string }>("info").then((i) => setF((x) => ({ ...x, nome: i.nome, whatsapp: i.whatsapp, pagamento: i.pagamento }))).catch(() => {}); }, []);
   return (
     <Card className="space-y-4">
       <Campo rotulo="Seu nome"><input className={inputCls} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Campo>
       <Campo rotulo="Seu WhatsApp"><input className={inputCls} inputMode="tel" value={f.whatsapp} onChange={(e) => setF({ ...f, whatsapp: e.target.value })} /></Campo>
+      <Campo rotulo="Link de pagamento (Mercado Pago)" dica="Abre sozinho quando o tutor confirma o agendamento.">
+        <input className={inputCls} inputMode="url" value={f.pagamento} onChange={(e) => setF({ ...f, pagamento: e.target.value })} placeholder="https://link.mercadopago.com.br/..." />
+      </Campo>
       <Campo rotulo="Nova senha" dica="Deixe vazio para manter a atual."><input className={inputCls} type="password" autoComplete="new-password" value={f.pass} onChange={(e) => setF({ ...f, pass: e.target.value })} /></Campo>
       <Botao className="w-full" onClick={async () => { try { await api("perfil", f); setF({ ...f, pass: "" }); avisar("Salvo!"); } catch (e) { avisar((e as Error).message); } }}>Salvar</Botao>
       <div className="rounded-2xl bg-creme p-3 text-sm font-semibold text-stone-600">
@@ -642,6 +653,10 @@ export default function Painel() {
       setDados((x) => (x ? { ...x, horarios: r.horarios } : x));
     } catch (e) { setAviso((e as Error).message); } finally { setOcupado(false); }
   }
+  async function pago(a: Agendamento, p: boolean) {
+    setOcupado(true);
+    try { await api("set_pago", { id: a.id, pago: p }); await carregar(); } catch (e) { setAviso((e as Error).message); } finally { setOcupado(false); }
+  }
   async function status(a: Agendamento, s: string) {
     setOcupado(true);
     try { await api("set_status", { id: a.id, status: s }); await carregar(); } catch (e) { setAviso((e as Error).message); } finally { setOcupado(false); }
@@ -661,7 +676,7 @@ export default function Painel() {
     <div className="min-h-screen pb-28">
       <Topo direita={<span className="rounded-full bg-sol px-3 py-1 text-sm font-extrabold text-teal-escuro">Meu Painel</span>}><Logo pequeno /></Topo>
       <main className="mx-auto max-w-xl px-4 pt-5">
-        {aba === "agenda" && (dados ? <Agenda ags={dados.agendamentos} horarios={dados.horarios?.dias ?? {}} onHorarios={salvarHorarios} ocupado={ocupado} onIniciar={iniciar} onStatus={status} /> : <Carregando />)}
+        {aba === "agenda" && (dados ? <Agenda ags={dados.agendamentos} horarios={dados.horarios?.dias ?? {}} onHorarios={salvarHorarios} ocupado={ocupado} onIniciar={iniciar} onStatus={status} onPago={pago} /> : <Carregando />)}
         {/* o passeio fica montado (escondido) para o GPS não parar ao trocar de aba */}
         <div className={aba === "passeio" ? "" : "hidden"}>
           {passeioId ? (

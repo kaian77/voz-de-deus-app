@@ -3373,6 +3373,7 @@
         "npm:leaflet@^1.9.4",
         "npm:lovable-tagger@^1.1.8",
         "npm:lucide-react@0.462",
+        "npm:maplibre-gl@^4.7.1",
         "npm:next-themes@0.3",
         "npm:postcss@^8.5.6",
         "npm:qrcode@^1.5.4",
