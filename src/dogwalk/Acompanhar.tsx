@@ -3,6 +3,7 @@ import { ArrowLeft, Clock, Droplets, MapPin, MessageCircle, Pause, Route, Timer 
 import { api, COR_AG, dataBR, dataIsoBR, horaBR, km, meusTokens, minutos, relogio, ROT_AG, ROT_PASSEIO, servico, waLink } from "./lib";
 import Mapa from "./Mapa";
 import type { Agendamento, Midia, Passeio, Ponto } from "./types";
+import Pagamento from "./Pagamento";
 import { Botao, Card, Carregando, Feed, Galeria, Logo, Pilula, Topo } from "./ui";
 
 interface Live {
@@ -161,6 +162,7 @@ export default function Acompanhar({ token, voltar }: { token: string; voltar: (
           </>
         ) : (
           <div className="space-y-3 px-4 pt-5">
+            {ag.status !== "cancelado" && <Pagamento ag={ag} token={token} />}
             <Card>
               <p className="font-bold text-tinta">
                 {ag.status === "pendente" && "Seu pedido chegou. Assim que o passeador confirmar, o status muda aqui."}

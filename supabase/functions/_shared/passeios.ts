@@ -45,14 +45,14 @@ export async function requireWalker(db: Db, session: unknown) {
 }
 
 async function config(db: Db) {
-  const { data } = await db.from("passeio_config").select("pass, nome, whatsapp, horarios").eq("id", 1).maybeSingle();
-  return data as { pass: string; nome: string; whatsapp: string; horarios: Horarios | null } | null;
+  const { data } = await db.from("passeio_config").select("pass, nome, whatsapp, horarios, pagamento_link").eq("id", 1).maybeSingle();
+  return data as { pass: string; nome: string; whatsapp: string; horarios: Horarios | null; pagamento_link: string | null } | null;
 }
 
 /** Informação pública: se o painel já tem senha e o nome/WhatsApp do passeador (para o tutor falar com ele). */
 export async function info(db: Db) {
   const c = await config(db);
-  return { configurado: !!c, nome: c?.nome ?? "", whatsapp: c?.whatsapp ?? "" };
+  return { configurado: !!c, nome: c?.nome ?? "", whatsapp: c?.whatsapp ?? "", pagamento: c?.pagamento_link ?? "https://link.mercadopago.com.br/passeiosdog" };
 }
 
 export async function setup(db: Db, b: Obj) {
@@ -82,6 +82,11 @@ export async function perfil(db: Db, b: Obj) {
   const patch: Obj = {};
   if (b.nome !== undefined) patch.nome = txt(b.nome, 40);
   if (b.whatsapp !== undefined) patch.whatsapp = String(b.whatsapp ?? "").replace(/\D/g, "").slice(0, 15);
+  if (b.pagamento !== undefined) {
+    const l = String(b.pagamento ?? "").trim();
+    if (l && !/^https:\/\/[^\s]+$/.test(l)) throw new HttpError(400, "O link de pagamento precisa começar com https://");
+    patch.pagamento_link = l.slice(0, 300);
+  }
   if (b.pass) {
     if (String(b.pass).length < 6) throw new HttpError(400, "A senha precisa ter pelo menos 6 caracteres.");
     patch.pass = await hashPassword(String(b.pass));
@@ -139,7 +144,7 @@ export async function horariosSalvar(db: Db, b: Obj) {
 }
 
 // ---------------------------------------------------------------- tutor
-const AG_COLS = "id, servico, pets, raca_porte, endereco, data, horario, observacoes, tutor_nome, tutor_telefone, status, passeio_id, created_at";
+const AG_COLS = "id, servico, pets, raca_porte, endereco, data, horario, observacoes, tutor_nome, tutor_telefone, status, pago, passeio_id, created_at";
 
 export async function book(db: Db, b: Obj) {
   const servico = String(b.servico ?? "");
@@ -240,6 +245,11 @@ export async function setStatus(db: Db, b: Obj) {
   const status = String(b.status ?? "");
   if (!["pendente", "confirmado", "cancelado", "concluido"].includes(status)) throw new HttpError(400, "Status inválido.");
   await db.from("passeio_agendamentos").update({ status }).eq("id", String(b.id));
+  return { ok: true };
+}
+
+export async function setPago(db: Db, b: Obj) {
+  await db.from("passeio_agendamentos").update({ pago: !!b.pago }).eq("id", String(b.id));
   return { ok: true };
 }
 

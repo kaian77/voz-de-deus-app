@@ -24,6 +24,7 @@ Deno.serve(async (req) => {
       case "perfil": return json(await P.perfil(db, b));
       case "agenda": return json(await P.agenda(db, b));
       case "set_status": return json(await P.setStatus(db, b));
+      case "set_pago": return json(await P.setPago(db, b));
       case "start": return json(await P.start(db, b));
       case "points": return json(await P.points(db, b));
       case "walk_status": return json(await P.walkStatus(db, b));

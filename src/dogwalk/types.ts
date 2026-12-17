@@ -16,6 +16,7 @@ export interface Agendamento {
   tutor_nome: string;
   tutor_telefone: string;
   status: StatusAgendamento;
+  pago?: boolean;
   passeio_id: string | null;
   created_at: string;
 }
