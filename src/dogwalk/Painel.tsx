@@ -546,7 +546,19 @@ function DiaHorarios({ dia, horas, ocupados, onSalvar, ocupado }: {
 }
 
 // ---------------------------------------------------------------- histórico
-function Historico({ passeios, ags }: { passeios: Passeio[]; ags: Agendamento[] }) {
+function Historico({ passeios, ags, recarregar, avisar }: { passeios: Passeio[]; ags: Agendamento[]; recarregar: () => Promise<void>; avisar: (m: string) => void }) {
+  const [excluir, setExcluir] = useState<string | "todos" | null>(null);
+  const [apagando, setApagando] = useState(false);
+  async function confirmarExcluir() {
+    setApagando(true);
+    try {
+      const r = await api<{ excluidos: number }>("walk_delete", excluir === "todos" ? { todos: true } : { passeio_id: excluir });
+      if (excluir === aberto) setAberto(null);
+      setExcluir(null);
+      await recarregar();
+      avisar(r.excluidos === 1 ? "Passeio excluído." : `${r.excluidos} passeios excluídos.`);
+    } catch (e) { avisar((e as Error).message); } finally { setApagando(false); }
+  }
   const [aberto, setAberto] = useState<string | null>(null);
   const [det, setDet] = useState<{ pontos: Ponto[]; midias: Midia[] } | null>(null);
   const feitos = passeios.filter((p) => p.status === "finalizado");
@@ -579,11 +591,24 @@ function Historico({ passeios, ags }: { passeios: Passeio[]; ags: Agendamento[] 
               <div className="space-y-3">
                 <Mapa pontos={det.pontos} aoVivo={false} midias={det.midias} className="h-60 w-full overflow-hidden rounded-2xl" />
                 <Galeria midias={det.midias} />
+                <button className="flex w-full items-center justify-center gap-1.5 rounded-2xl py-2 text-sm font-bold text-red-700" onClick={() => setExcluir(p.id)}>
+                  <Trash2 className="h-4 w-4" />Excluir este passeio
+                </button>
               </div>
             ) : <Carregando />)}
           </Card>
         );
       })}
+      {feitos.length > 0 && (
+        <Botao tipo="perigo" className="w-full" onClick={() => setExcluir("todos")}><Trash2 className="h-4 w-4" />Excluir todos os passeios finalizados</Botao>
+      )}
+      <Folha aberta={!!excluir} onFechar={() => setExcluir(null)} titulo={excluir === "todos" ? `Excluir ${feitos.length} passeios?` : "Excluir este passeio?"}>
+        <p className="mb-4 font-semibold text-stone-600">Apaga do servidor o mapa, os pontos do GPS e as fotos{excluir === "todos" ? " de todos os passeios finalizados" : ""}. O link do tutor para de mostrar o passeio. Não dá para desfazer. Os agendamentos continuam na agenda.</p>
+        <div className="grid grid-cols-2 gap-2">
+          <Botao tipo="claro" onClick={() => setExcluir(null)}>Cancelar</Botao>
+          <Botao tipo="perigo" disabled={apagando} onClick={confirmarExcluir}>{apagando ? "Excluindo…" : "Excluir"}</Botao>
+        </div>
+      </Folha>
     </div>
   );
 }
@@ -709,7 +734,7 @@ export default function Painel() {
             </Card>
           )}
         </div>
-        {aba === "historico" && (dados ? <Historico passeios={dados.passeios} ags={dados.agendamentos} /> : <Carregando />)}
+        {aba === "historico" && (dados ? <Historico passeios={dados.passeios} ags={dados.agendamentos} recarregar={carregar} avisar={avisar} /> : <Carregando />)}
         {aba === "ajustes" && <Ajustes avisar={avisar} sair={() => { api("logout").catch(() => {}); sessao.set(""); setLogado(false); }} />}
       </main>
       <nav className="pc-safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-teal-claro bg-white/95 backdrop-blur">

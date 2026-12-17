@@ -33,6 +33,7 @@ Deno.serve(async (req) => {
       case "media_upload": return json(await P.mediaUpload(db, b));
       case "media_save": return json(await P.mediaSave(db, b));
       case "media_delete": return json(await P.mediaDelete(db, b));
+      case "walk_delete": return json(await P.walkDelete(db, b));
       case "media_purge": return json(await P.mediaPurge(db, String(b.passeio_id ?? "")));
       case "horarios": return json(await P.horariosSalvar(db, b));
     }
