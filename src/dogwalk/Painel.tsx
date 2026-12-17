@@ -76,7 +76,7 @@ function Entrar({ onOk }: { onOk: () => void }) {
 }
 
 // ---------------------------------------------------------------- cartão de agendamento
-function CartaoAg({ a, onIniciar, onStatus, onPago, ocupado }: { a: Agendamento; onIniciar?: () => void; onStatus: (s: string) => void; onPago: (p: boolean) => void; ocupado: boolean }) {
+function CartaoAg({ a, onIniciar, onStatus, onPago, onVer, ocupado }: { a: Agendamento; onIniciar?: () => void; onStatus: (s: string) => void; onPago: (p: boolean) => void; onVer?: () => void; ocupado: boolean }) {
   const [aberto, setAberto] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const s = servico(a.servico);
@@ -130,6 +130,9 @@ function CartaoAg({ a, onIniciar, onStatus, onPago, ocupado }: { a: Agendamento;
           <Play className="h-5 w-5" />{a.status === "em_andamento" ? "Voltar ao passeio" : "Iniciar Passeio"}
         </Botao>
       ) : null}
+      {onVer && (
+        <Botao tipo="claro" className="w-full" onClick={onVer}><Flag className="h-5 w-5" />{a.status === "concluido" ? "Ver passeio feito" : "Ver último passeio feito"}</Botao>
+      )}
       {a.status === "pendente" && a.token && (
         <a className="block text-center text-sm font-bold text-folha underline" target="_blank" rel="noreferrer" onClick={() => onStatus("confirmado")}
           href={waLink(a.tutor_telefone, `Oi, ${a.tutor_nome}! Passeio do ${a.pets} confirmado para ${dataBR(a.data, true)} às ${a.horario}. No dia, acompanhe ao vivo por aqui: ${link}`)}>
@@ -141,10 +144,16 @@ function CartaoAg({ a, onIniciar, onStatus, onPago, ocupado }: { a: Agendamento;
 }
 
 // ---------------------------------------------------------------- agenda
-function Agenda({ ags, horarios, onHorarios, onIniciar, onStatus, onPago, ocupado }: {
-  ags: Agendamento[]; horarios: Record<string, string[]>; onHorarios: (dias: Record<string, string[]>) => Promise<void>;
-  onIniciar: (a: Agendamento) => void; onStatus: (a: Agendamento, s: string) => void; onPago: (a: Agendamento, p: boolean) => void; ocupado: boolean;
+function Agenda({ ags, passeios, horarios, onHorarios, onIniciar, onStatus, onPago, onVer, ocupado }: {
+  ags: Agendamento[]; passeios: Passeio[]; horarios: Record<string, string[]>; onHorarios: (dias: Record<string, string[]>) => Promise<void>;
+  onIniciar: (a: Agendamento) => void; onStatus: (a: Agendamento, s: string) => void; onPago: (a: Agendamento, p: boolean) => void;
+  onVer: (passeioId: string | null) => void; ocupado: boolean;
 }) {
+  // passeio feito mais recente de cada agendamento (no pacote mensal, o último)
+  const feitos = passeios.filter((p) => p.status === "finalizado");
+  const feitoDe = (a: Agendamento) => feitos.filter((p) => p.agendamento_id === a.id).sort((x, y) => y.iniciado_em.localeCompare(x.iniciado_em))[0];
+  const hojeFeitos = feitos.filter((p) => dataIsoBR(p.iniciado_em) === hojeBR());
+  const mesFeitos = feitos.filter((p) => dataIsoBR(p.iniciado_em).slice(0, 7) === hojeBR().slice(0, 7));
   const hoje = hojeBR();
   const [dia, setDia] = useState(hoje);
   const pend = ags.filter((a) => a.status === "pendente");
@@ -157,12 +166,22 @@ function Agenda({ ags, horarios, onHorarios, onIniciar, onStatus, onPago, ocupad
           {titulo}{lista.length > 0 && <span className="rounded-full bg-teal px-2.5 text-base text-white">{lista.length}</span>}
         </h2>
         {lista.length ? lista.map((a) => (
-          <CartaoAg key={a.id} a={a} ocupado={ocupado} onStatus={(s) => onStatus(a, s)} onPago={(p) => onPago(a, p)} onIniciar={iniciar ? () => onIniciar(a) : undefined} />
+          <CartaoAg key={a.id} a={a} ocupado={ocupado} onStatus={(s) => onStatus(a, s)} onPago={(p) => onPago(a, p)} onIniciar={iniciar ? () => onIniciar(a) : undefined}
+            onVer={feitoDe(a) ? () => onVer(feitoDe(a)!.id) : undefined} />
         )) : <p className="rounded-2xl bg-white/70 px-4 py-5 text-center font-semibold text-stone-500">{vazio}</p>}
       </section>
     ) : null;
   return (
     <div className="space-y-8">
+      <button onClick={() => onVer(null)} className="grid w-full grid-cols-3 gap-2 rounded-3xl bg-teal p-3 text-left text-white shadow-card">
+        {[["Feitos hoje", String(hojeFeitos.length)], ["No mês", String(mesFeitos.length)], ["Km no mês", km(mesFeitos.reduce((t, p) => t + p.distancia_m, 0)).replace(" km", "")]].map(([r, v]) => (
+          <span key={r} className="rounded-2xl bg-white/10 px-3 py-2">
+            <span className="block font-titulo text-[28px] font-extrabold leading-none text-sol">{v}</span>
+            <span className="text-[13px] font-bold text-teal-claro">{r}</span>
+          </span>
+        ))}
+        <span className="col-span-3 text-center text-sm font-extrabold">Ver passeios feitos →</span>
+      </button>
       <Secao titulo="Aguardando confirmação" lista={pend} />
       <section className="space-y-3">
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
@@ -546,7 +565,7 @@ function DiaHorarios({ dia, horas, ocupados, onSalvar, ocupado }: {
 }
 
 // ---------------------------------------------------------------- histórico
-function Historico({ passeios, ags, recarregar, avisar }: { passeios: Passeio[]; ags: Agendamento[]; recarregar: () => Promise<void>; avisar: (m: string) => void }) {
+function Historico({ passeios, ags, recarregar, avisar, abrir }: { passeios: Passeio[]; ags: Agendamento[]; recarregar: () => Promise<void>; avisar: (m: string) => void; abrir?: string | null }) {
   const [excluir, setExcluir] = useState<string | "todos" | null>(null);
   const [apagando, setApagando] = useState(false);
   async function confirmarExcluir() {
@@ -559,7 +578,8 @@ function Historico({ passeios, ags, recarregar, avisar }: { passeios: Passeio[];
       avisar(r.excluidos === 1 ? "Passeio excluído." : `${r.excluidos} passeios excluídos.`);
     } catch (e) { avisar((e as Error).message); } finally { setApagando(false); }
   }
-  const [aberto, setAberto] = useState<string | null>(null);
+  const [aberto, setAberto] = useState<string | null>(abrir ?? null);
+  useEffect(() => { if (abrir) { setAberto(abrir); setTimeout(() => document.getElementById(`passeio-${abrir}`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 300); } }, [abrir]);
   const [det, setDet] = useState<{ pontos: Ponto[]; midias: Midia[] } | null>(null);
   const feitos = passeios.filter((p) => p.status === "finalizado");
   useEffect(() => {
@@ -570,6 +590,7 @@ function Historico({ passeios, ags, recarregar, avisar }: { passeios: Passeio[];
   const doMes = feitos.filter((p) => dataIsoBR(p.iniciado_em).slice(0, 7) === hojeBR().slice(0, 7));
   return (
     <div className="space-y-4">
+      <a href="/passeios?demo=replay" target="_blank" rel="noreferrer" className="block rounded-2xl bg-sol-claro px-4 py-3 text-center font-extrabold text-sol-escuro">▶ Ver exemplo de como o tutor vê o passeio</a>
       <div className="grid grid-cols-2 gap-3">
         <div className="rounded-3xl bg-teal px-4 py-3 text-white"><div className="text-sm font-bold text-teal-claro">Passeios no mês</div><div className="font-titulo text-[36px] font-extrabold leading-none">{doMes.length}</div></div>
         <div className="rounded-3xl bg-teal px-4 py-3 text-white"><div className="text-sm font-bold text-teal-claro">Já caminhados</div><div className="font-titulo text-[36px] font-extrabold leading-none text-sol">{km(totalKm)}</div></div>
@@ -579,7 +600,7 @@ function Historico({ passeios, ags, recarregar, avisar }: { passeios: Passeio[];
         const a = ags.find((x) => x.id === p.agendamento_id);
         const sel = aberto === p.id;
         return (
-          <Card key={p.id} className="space-y-3">
+          <Card key={p.id} id={`passeio-${p.id}`} className="scroll-mt-24 space-y-3">
             <button className="flex w-full items-center justify-between text-left" onClick={() => setAberto(sel ? null : p.id)} aria-expanded={sel}>
               <span>
                 <span className="block font-titulo text-[20px] font-extrabold text-tinta">{a?.pets ?? "Passeio"}</span>
@@ -589,7 +610,12 @@ function Historico({ passeios, ags, recarregar, avisar }: { passeios: Passeio[];
             </button>
             {sel && (det ? (
               <div className="space-y-3">
-                <Mapa pontos={det.pontos} aoVivo={false} midias={det.midias} className="h-60 w-full overflow-hidden rounded-2xl" />
+                <Mapa pontos={det.pontos} aoVivo={false} midias={det.midias} replay className="h-72 w-full overflow-hidden rounded-2xl" />
+                {a?.token && (
+                  <a href={waLink(a.tutor_telefone, `Passeio do ${a.pets} 🐾 ${minutos(p.duracao_s ?? 0)}, ${km(p.distancia_m)}. Veja o passeio no mapa, com as fotos em cada parada: ${linkTutor(a.token)}`)} target="_blank" rel="noreferrer" className="block">
+                    <Botao tipo="verde" className="w-full"><Send className="h-4 w-4" />Mandar o link pro tutor</Botao>
+                  </a>
+                )}
                 <Galeria midias={det.midias} />
                 <button className="flex w-full items-center justify-center gap-1.5 rounded-2xl py-2 text-sm font-bold text-red-700" onClick={() => setExcluir(p.id)}>
                   <Trash2 className="h-4 w-4" />Excluir este passeio
@@ -640,6 +666,7 @@ export default function Painel() {
   const [aba, setAba] = useState<"agenda" | "passeio" | "historico" | "ajustes">(ativo.get() ? "passeio" : "agenda");
   const [dados, setDados] = useState<{ agendamentos: Agendamento[]; passeios: Passeio[]; horarios: { dias: Record<string, string[]> } } | null>(null);
   const [passeioId, setPasseioId] = useState<string | null>(ativo.get());
+  const [verHist, setVerHist] = useState<{ id: string | null; n: number }>({ id: null, n: 0 });
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState("");
   const avisar = useCallback((m: string) => setAviso(m), []);
@@ -717,7 +744,7 @@ export default function Painel() {
     <div className="min-h-screen pb-28">
       <Topo direita={<span className="rounded-full bg-sol px-3 py-1 text-sm font-extrabold text-teal-escuro">Meu Painel</span>}><Logo pequeno /></Topo>
       <main className="mx-auto max-w-xl px-4 pt-5">
-        {aba === "agenda" && (dados ? <Agenda ags={dados.agendamentos} horarios={dados.horarios?.dias ?? {}} onHorarios={salvarHorarios} ocupado={ocupado} onIniciar={iniciar} onStatus={status} onPago={pago} /> : <Carregando />)}
+        {aba === "agenda" && (dados ? <Agenda ags={dados.agendamentos} passeios={dados.passeios} onVer={(id) => { setVerHist((v) => ({ id, n: v.n + 1 })); setAba("historico"); scrollTo({ top: 0 }); }} horarios={dados.horarios?.dias ?? {}} onHorarios={salvarHorarios} ocupado={ocupado} onIniciar={iniciar} onStatus={status} onPago={pago} /> : <Carregando />)}
         {/* o passeio fica montado (escondido) para o GPS não parar ao trocar de aba */}
         <div className={aba === "passeio" ? "" : "hidden"}>
           {passeioId ? (
@@ -734,7 +761,7 @@ export default function Painel() {
             </Card>
           )}
         </div>
-        {aba === "historico" && (dados ? <Historico passeios={dados.passeios} ags={dados.agendamentos} recarregar={carregar} avisar={avisar} /> : <Carregando />)}
+        {aba === "historico" && (dados ? <Historico key={verHist.n} abrir={verHist.id} passeios={dados.passeios} ags={dados.agendamentos} recarregar={carregar} avisar={avisar} /> : <Carregando />)}
         {aba === "ajustes" && <Ajustes avisar={avisar} sair={() => { api("logout").catch(() => {}); sessao.set(""); setLogado(false); }} />}
       </main>
       <nav className="pc-safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-teal-claro bg-white/95 backdrop-blur">

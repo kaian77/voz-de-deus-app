@@ -40,8 +40,8 @@ export function Topo({ children, direita }: { children: ReactNode; direita?: Rea
   );
 }
 
-export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <div className={`rounded-3xl bg-white p-4 shadow-card ${className}`}>{children}</div>;
+export function Card({ children, className = "", id }: { children: ReactNode; className?: string; id?: string }) {
+  return <div id={id} className={`rounded-3xl bg-white p-4 shadow-card ${className}`}>{children}</div>;
 }
 
 export function Botao({
