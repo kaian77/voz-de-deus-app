@@ -114,3 +114,11 @@ export async function comprimirFoto(f: File): Promise<Blob> {
     return f;
   }
 }
+
+/** Próximos n dias (AAAA-MM-DD) a partir de hoje, horário de Brasília */
+export const proximosDias = (n: number) => Array.from({ length: n }, (_, i) => hojeBR(i));
+export function diaCurto(d: string) {
+  const [a, m, dia] = d.split("-").map(Number);
+  const dt = new Date(a, m - 1, dia);
+  return { semana: dt.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", ""), num: String(dia), mes: dt.toLocaleDateString("pt-BR", { month: "short" }).replace(".", "") };
+}

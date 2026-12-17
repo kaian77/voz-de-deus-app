@@ -30,6 +30,7 @@ export interface Passeio {
   duracao_s: number | null;
   ultima_lat: number | null;
   ultima_lng: number | null;
+  midias_apagadas?: boolean;
 }
 
 /** Ponto do GPS (tabela passeio_pontos): latitude, longitude e timestamp em ms */

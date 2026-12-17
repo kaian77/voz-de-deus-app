@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { CalendarPlus, Check, ChevronRight, Copy, MapPin, PawPrint, Radio } from "lucide-react";
-import { api, brl, COR_AG, dataBR, hojeBR, linkTutor, meusTokens, ROT_AG, SERVICOS, servico } from "./lib";
+import { api, brl, COR_AG, dataBR, diaCurto, linkTutor, meusTokens, ROT_AG, SERVICOS, servico, waLink } from "./lib";
 import type { Agendamento, Passeio, ServicoId } from "./types";
 import { Aviso, Botao, Campo, Card, Carregando, inputCls, Logo, Pata, Pilula, Topo } from "./ui";
 
@@ -40,9 +40,57 @@ function Ilustracao() {
   );
 }
 
+function SeletorHorario({ data, horario, onEscolher }: { data: string; horario: string; onEscolher: (d: string, h: string) => void }) {
+  const [dias, setDias] = useState<Record<string, string[]> | null>(null);
+  const [zap, setZap] = useState("");
+  useEffect(() => {
+    api<{ dias: Record<string, string[]> }>("slots").then((r) => {
+      setDias(r.dias);
+      const primeiro = Object.keys(r.dias).sort()[0];
+      if (primeiro && !r.dias[data]) onEscolher(primeiro, "");
+    }).catch(() => setDias({}));
+    api<{ whatsapp: string }>("info").then((i) => setZap(i.whatsapp)).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  if (!dias) return <p className="font-semibold text-stone-500">Carregando horários…</p>;
+  const lista = Object.keys(dias).sort();
+  if (!lista.length)
+    return (
+      <div className="rounded-2xl bg-sol-claro p-4 font-bold text-sol-escuro">
+        Sem horários livres nos próximos dias.{" "}
+        {zap && <a className="underline" href={waLink(zap, "Oi! Queria agendar um passeio para o meu cão. Tem horário?")} target="_blank" rel="noreferrer">Fale com o passeador no WhatsApp.</a>}
+      </div>
+    );
+  return (
+    <div className="space-y-3">
+      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+        {lista.map((d) => {
+          const c = diaCurto(d), sel = d === data;
+          return (
+            <button type="button" key={d} onClick={() => onEscolher(d, "")}
+              className={`flex w-[68px] shrink-0 flex-col items-center rounded-2xl py-2 font-extrabold ${sel ? "bg-teal text-white" : "bg-creme text-teal-escuro"}`}>
+              <span className="text-[13px] capitalize">{c.semana}</span>
+              <span className="font-titulo text-[26px] leading-none">{c.num}</span>
+              <span className="text-[12px] capitalize opacity-80">{c.mes}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="grid grid-cols-4 gap-2">
+        {(dias[data] ?? []).map((h) => (
+          <button type="button" key={h} onClick={() => onEscolher(data, h)}
+            className={`min-h-[48px] rounded-2xl font-extrabold ${h === horario ? "bg-sol text-teal-escuro ring-4 ring-sol/40" : "bg-creme text-teal-escuro"}`}>
+            {h}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function FormAgendar({ onAgendado }: { onAgendado: (token: string) => void }) {
   const [f, setF] = useState({
-    servico: "avulso" as ServicoId, pets: "", raca_porte: "", endereco: "", data: hojeBR(), horario: "07:30", observacoes: "", tutor_nome: "", tutor_telefone: "",
+    servico: "avulso" as ServicoId, pets: "", raca_porte: "", endereco: "", data: "", horario: "", observacoes: "", tutor_nome: "", tutor_telefone: "",
   });
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
@@ -51,6 +99,7 @@ function FormAgendar({ onAgendado }: { onAgendado: (token: string) => void }) {
   async function enviar(e: React.FormEvent) {
     e.preventDefault();
     setErro("");
+    if (!f.horario) return setErro("Escolha o dia e o horário.");
     setEnviando(true);
     try {
       const r = await api<{ token: string }>("book", f);
@@ -108,13 +157,9 @@ function FormAgendar({ onAgendado }: { onAgendado: (token: string) => void }) {
         <Campo rotulo="Endereço em Brasília">
           <input className={inputCls} value={f.endereco} onChange={set("endereco")} placeholder="Ex.: SQS 308, Bloco C, apto 204" required maxLength={160} />
         </Campo>
-        <div className="grid grid-cols-2 gap-3">
-          <Campo rotulo={f.servico.startsWith("mensal") ? "Começa em" : "Data"}>
-            <input type="date" className={inputCls} value={f.data} min={hojeBR()} onChange={set("data")} required />
-          </Campo>
-          <Campo rotulo="Horário">
-            <input type="time" className={inputCls} value={f.horario} onChange={set("horario")} required />
-          </Campo>
+        <div>
+          <span className="mb-1.5 block text-[15px] font-extrabold text-teal-escuro">{f.servico.startsWith("mensal") ? "Primeiro passeio" : "Dia e horário"}</span>
+          <SeletorHorario data={f.data} horario={f.horario} onEscolher={(data, horario) => setF((x) => ({ ...x, data, horario }))} />
         </div>
       </Card>
 
@@ -131,7 +176,7 @@ function FormAgendar({ onAgendado }: { onAgendado: (token: string) => void }) {
       {erro && <p className="rounded-2xl bg-red-50 px-4 py-3 font-bold text-red-700">{erro}</p>}
       <div>
         <Botao type="submit" tipo="sol" className="w-full text-lg shadow-lg" disabled={enviando}>
-          <CalendarPlus className="h-5 w-5" /> {enviando ? "Enviando…" : `Confirmar agendamento · ${brl(servico(f.servico).preco)}`}
+          <CalendarPlus className="h-5 w-5" /> {enviando ? "Enviando…" : f.horario ? `Confirmar ${dataBR(f.data)} às ${f.horario}` : `Confirmar agendamento · ${brl(servico(f.servico).preco)}`}
         </Botao>
       </div>
     </form>
@@ -238,7 +283,7 @@ export default function Tutor({ abrir }: { abrir: (token: string) => void }) {
           <div className="mx-auto grid max-w-xl grid-cols-[1.1fr_1fr] items-center gap-2 px-4">
             <div>
               <h1 className="font-titulo text-[32px] font-extrabold leading-[1.02]">Ele passeia. Você acompanha.</h1>
-              <p className="mt-2 text-[15px] font-semibold leading-snug text-teal-claro">Rota ao vivo no mapa, fotos e vídeos durante o passeio.</p>
+              <p className="mt-2 text-[15px] font-semibold leading-snug text-teal-claro">Rota ao vivo no mapa e fotos durante o passeio.</p>
             </div>
             <div className="h-36"><Ilustracao /></div>
           </div>

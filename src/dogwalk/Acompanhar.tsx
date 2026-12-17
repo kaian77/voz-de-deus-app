@@ -144,7 +144,7 @@ export default function Acompanhar({ token, voltar }: { token: string; voltar: (
             </div>
             {!aoVivo && (
               <div className="grid grid-cols-3 gap-2 px-4 pt-4 text-center">
-                {[["Início", horaBR(passeio.iniciado_em)], ["Fim", passeio.finalizado_em ? horaBR(passeio.finalizado_em) : "—"], ["Fotos e vídeos", String(midias.length)]].map(([r, v]) => (
+                {[["Início", horaBR(passeio.iniciado_em)], ["Fim", passeio.finalizado_em ? horaBR(passeio.finalizado_em) : "—"], ["Fotos", passeio.midias_apagadas ? "No Zap" : String(midias.length)]].map(([r, v]) => (
                   <div key={r} className="rounded-2xl bg-white py-2.5 shadow-card">
                     <div className="font-titulo text-xl font-extrabold text-teal-escuro">{v}</div>
                     <div className="text-[13px] font-bold text-stone-500">{r}</div>
@@ -153,8 +153,10 @@ export default function Acompanhar({ token, voltar }: { token: string; voltar: (
               </div>
             )}
             <section className="px-4 pt-6">
-              <h2 className="mb-3 font-titulo text-[24px] font-extrabold text-teal-escuro">{aoVivo ? "Feed do passeio" : "Galeria"}</h2>
-              {aoVivo ? <Feed midias={midias} vazio="As fotos e vídeos aparecem aqui assim que o passeador enviar." /> : <Galeria midias={midias} />}
+              <h2 className="mb-3 font-titulo text-[24px] font-extrabold text-teal-escuro">{aoVivo ? "Feed do passeio" : "Fotos"}</h2>
+              {aoVivo ? <Feed midias={midias} vazio="As fotos aparecem aqui assim que o passeador enviar." />
+                : passeio.midias_apagadas ? <p className="rounded-2xl bg-white px-4 py-5 text-center font-bold text-stone-600 shadow-card">As fotos deste passeio foram enviadas no seu WhatsApp.</p>
+                : <Galeria midias={midias} />}
             </section>
           </>
         ) : (
