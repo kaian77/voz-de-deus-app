@@ -98,6 +98,27 @@ if (Deno.args[0] === "items") {
   }
   Deno.exit(0);
 }
+if (Deno.args[0] === "packdiag") {
+  // Diagnóstico (só leitura): fotos dos pedidos do ML na Separação e fotos dos anúncios mais novos
+  const { packingQueue } = await import("../supabase/functions/_shared/packing.ts");
+  const q = await packingQueue(db, acc.user_id);
+  console.log("canais", JSON.stringify(q.channels));
+  for (const o of q.orders.filter((x) => x.channel === "mercadolivre").slice(0, 6)) {
+    for (const i of o.items) console.log("PED", o.id, "|", i.short, "| img:", i.image ?? "(nenhuma)");
+  }
+  const ord = await (await fetch(`${API}/orders/search?seller=${acc.external_id}&sort=date_desc&limit=3`, { headers: { Authorization: `Bearer ${token}` } })).json();
+  // deno-lint-ignore no-explicit-any
+  const ids = (ord.results ?? []).flatMap((o: any) => (o.order_items ?? []).map((i: any) => i.item?.id));
+  console.log("itens de pedidos recentes", ids.join(","));
+  if (ids.length) await call("GET", `/items?ids=${ids.join(",")}&attributes=id,thumbnail,pictures,variations`);
+  const recent = await (await fetch(`${API}/users/${acc.external_id}/items/search?status=active&order=start_time_desc&limit=6`, { headers: { Authorization: `Bearer ${token}` } })).json();
+  for (const id of recent.results ?? []) {
+    const it = await (await fetch(`${API}/items/${id}`, { headers: { Authorization: `Bearer ${token}` } })).json();
+    // deno-lint-ignore no-explicit-any
+    console.log("ANUNCIO", id, it.title, "|", (it.pictures ?? []).map((p: any) => `${p.secure_url} ${p.max_size}`).join(" ; "));
+  }
+  Deno.exit(0);
+}
 if (Deno.args[0] === "storytest") {
   // Testa a foto de story em pé com capas reais do site (não posta nada)
   const { ns, storeFor } = await import("../supabase/functions/_shared/nuvemshop.ts");
