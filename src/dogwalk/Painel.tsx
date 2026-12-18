@@ -640,10 +640,63 @@ function Historico({ passeios, ags, recarregar, avisar, abrir }: { passeios: Pas
 }
 
 // ---------------------------------------------------------------- ajustes
+function b64ToBytes(b64: string) {
+  const t = atob((b64 + "=".repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(t, (c) => c.charCodeAt(0));
+}
+
+/** Liga/desliga o aviso no celular quando alguém marca um passeio. */
+function Avisos({ avisar }: { avisar: (m: string) => void }) {
+  const tem = typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const [ligado, setLigado] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  useEffect(() => {
+    if (!tem) return;
+    navigator.serviceWorker.getRegistration("/passeios").then((r) => r?.pushManager.getSubscription()).then((s) => setLigado(!!s && Notification.permission === "granted")).catch(() => {});
+  }, [tem]);
+  async function ligar() {
+    setOcupado(true);
+    try {
+      if (!tem) throw new Error("Este navegador não recebe avisos. No iPhone, adicione o app à tela inicial e abra por lá.");
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") throw new Error("Você não liberou os avisos. Libere nas configurações do navegador.");
+      const reg = await navigator.serviceWorker.register("/passeios/sw.js", { scope: "/passeios" });
+      await navigator.serviceWorker.ready.catch(() => {});
+      const { key } = await api<{ key: string }>("push_key");
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+      await api("push_subscribe", { sub: sub.toJSON() });
+      setLigado(true);
+      avisar("Avisos ligados! Mandei um aviso de teste.");
+    } catch (e) { avisar((e as Error).message); } finally { setOcupado(false); }
+  }
+  async function desligar() {
+    setOcupado(true);
+    try {
+      const reg = await navigator.serviceWorker.getRegistration("/passeios");
+      const sub = await reg?.pushManager.getSubscription();
+      if (sub) { await api("push_unsubscribe", { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+      setLigado(false);
+    } finally { setOcupado(false); }
+  }
+  return (
+    <Card className="space-y-3">
+      <h2 className="font-titulo text-[22px] font-extrabold text-teal-escuro">Avisos no celular</h2>
+      <p className="text-sm font-semibold text-stone-600">Quando alguém marcar um passeio, chega um aviso neste celular, mesmo com o app fechado.</p>
+      {ligado
+        ? <Botao tipo="claro" className="w-full" disabled={ocupado} onClick={desligar}>✅ Avisos ligados · desligar</Botao>
+        : <Botao tipo="sol" className="w-full" disabled={ocupado} onClick={ligar}>🔔 Ligar avisos neste celular</Botao>}
+      <p className="text-[13px] font-semibold text-stone-500">No iPhone, primeiro adicione o app à tela inicial (Compartilhar → Adicionar à Tela de Início) e ligue por lá.</p>
+    </Card>
+  );
+}
+
 function Ajustes({ sair, avisar }: { sair: () => void; avisar: (m: string) => void }) {
   const [f, setF] = useState({ nome: "", whatsapp: "", pagamento: "", pass: "" });
   useEffect(() => { api<{ nome: string; whatsapp: string; pagamento: string }>("info").then((i) => setF((x) => ({ ...x, nome: i.nome, whatsapp: i.whatsapp, pagamento: i.pagamento }))).catch(() => {}); }, []);
   return (
+    <div className="space-y-4">
+    <Avisos avisar={avisar} />
     <Card className="space-y-4">
       <Campo rotulo="Seu nome"><input className={inputCls} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Campo>
       <Campo rotulo="Seu WhatsApp"><input className={inputCls} inputMode="tel" value={f.whatsapp} onChange={(e) => setF({ ...f, whatsapp: e.target.value })} /></Campo>
@@ -657,6 +710,7 @@ function Ajustes({ sair, avisar }: { sair: () => void; avisar: (m: string) => vo
       </div>
       <Botao tipo="perigo" className="w-full" onClick={sair}><LogOut className="h-4 w-4" />Sair do painel</Botao>
     </Card>
+    </div>
   );
 }
 

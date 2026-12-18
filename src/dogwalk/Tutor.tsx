@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { CalendarPlus, Check, ChevronRight, Copy, MapPin, PawPrint, Radio } from "lucide-react";
-import { api, brl, COR_AG, dataBR, diaCurto, linkTutor, meusTokens, ROT_AG, SERVICOS, servico, waLink } from "./lib";
+import { api, brl, sessao, COR_AG, dataBR, diaCurto, linkTutor, meusTokens, ROT_AG, SERVICOS, servico, waLink } from "./lib";
 import type { Agendamento, Passeio, ServicoId } from "./types";
 import Pagamento, { useInfo } from "./Pagamento";
 import { Aviso, Botao, Campo, Card, Carregando, inputCls, Logo, Pata, Pilula, Topo } from "./ui";
@@ -307,9 +307,12 @@ export default function Tutor({ abrir }: { abrir: (token: string) => void }) {
         ) : (
           <MeusPasseios abrir={abrir} />
         )}
-        <p className="mt-10 text-center text-[13px] font-semibold text-stone-400">
-          <a href="/passeios?painel" className="underline">Sou o passeador</a>
-        </p>
+        {/* o painel é só do passeador: o atalho aparece só no celular onde ele já entrou */}
+        {sessao.get() && (
+          <p className="mt-10 text-center text-[13px] font-semibold text-stone-400">
+            <a href="/passeios?painel" className="underline">Meu painel</a>
+          </p>
+        )}
       </main>
       <nav className="pc-safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-teal-claro bg-white/95 backdrop-blur">
         <div className="mx-auto grid max-w-xl grid-cols-2 gap-2 px-4 pt-2">
