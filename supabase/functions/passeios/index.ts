@@ -36,6 +36,9 @@ Deno.serve(async (req) => {
       case "walk_delete": return json(await P.walkDelete(db, b));
       case "media_purge": return json(await P.mediaPurge(db, String(b.passeio_id ?? "")));
       case "horarios": return json(await P.horariosSalvar(db, b));
+      case "push_key": return json(await P.pushKey(db));
+      case "push_subscribe": return json(await P.pushSubscribe(db, b));
+      case "push_unsubscribe": return json(await P.pushUnsubscribe(db, b));
     }
     throw new HttpError(400, "Ação desconhecida");
   } catch (e) {

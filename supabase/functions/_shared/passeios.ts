@@ -5,6 +5,7 @@
 // Fotos e vídeos: o celular sobe direto no bucket privado `passeios` por link assinado; o tutor recebe links de 1 dia.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { HttpError, sha256Hex } from "./util.ts";
+import { pushPublicKey, sendWebPush } from "./push.ts";
 
 type Db = SupabaseClient;
 type Obj = Record<string, unknown>;
@@ -69,7 +70,10 @@ export async function setup(db: Db, b: Obj) {
 export async function login(db: Db, b: Obj) {
   const c = await config(db);
   const ok = await checkPassword(String(b.pass ?? ""), c?.pass ?? "pbkdf2$100000$AAAAAAAAAAAAAAAAAAAAAA==$x");
-  if (!c || !ok) throw new HttpError(400, "Senha errada.");
+  if (!c || !ok) {
+    await new Promise((r) => setTimeout(r, 1500)); // atrasa quem tenta adivinhar a senha
+    throw new HttpError(400, "Senha errada.");
+  }
   return { session: await newSession(db) };
 }
 
@@ -166,6 +170,8 @@ export async function book(db: Db, b: Obj) {
     raca_porte: txt(b.raca_porte, 60), observacoes: String(b.observacoes ?? "").trim().slice(0, 600),
   }).select(AG_COLS).single();
   if (error || !ag) throw new HttpError(400, "Não deu para agendar agora. Tente de novo.");
+  const [, m, d] = data.split("-");
+  await avisarPasseador(db, "🐾 Novo passeio marcado!", `${pets} · ${d}/${m} às ${horario} · ${tutor_nome}`).catch(() => {});
   return { token, agendamento: ag };
 }
 
@@ -395,4 +401,31 @@ async function faxina(db: Db) {
   const { data } = await db.from("passeio_passeios").select("id").eq("status", "finalizado").eq("midias_apagadas", false)
     .lt("finalizado_em", new Date(Date.now() - 7 * 86400_000).toISOString()).limit(20);
   for (const p of data ?? []) await mediaPurge(db, p.id);
+}
+
+// ---------------------------------------------------------------- avisos no celular do passeador
+/** Manda um aviso para todos os aparelhos do passeador que ligaram os avisos. */
+export async function avisarPasseador(db: Db, title: string, body: string) {
+  const { data } = await db.from("passeio_push").select("id, endpoint, p256dh, auth").limit(20);
+  for (const s of data ?? []) {
+    const r = await sendWebPush(db, s, { title, body, url: "/passeios?painel" });
+    if (r === "gone") await db.from("passeio_push").delete().eq("id", s.id);
+  }
+}
+
+export async function pushKey(db: Db) {
+  return { key: await pushPublicKey(db) };
+}
+
+export async function pushSubscribe(db: Db, b: Obj) {
+  const sub = (b.sub ?? {}) as { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
+  if (!sub.endpoint || !sub.keys?.p256dh || !sub.keys?.auth) throw new HttpError(400, "Inscrição inválida.");
+  await db.from("passeio_push").upsert({ endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth }, { onConflict: "endpoint" });
+  await avisarPasseador(db, "Avisos ligados ✅", "Quando alguém marcar um passeio, o aviso chega aqui.");
+  return { ok: true };
+}
+
+export async function pushUnsubscribe(db: Db, b: Obj) {
+  await db.from("passeio_push").delete().eq("endpoint", String(b.endpoint ?? ""));
+  return { ok: true };
 }
