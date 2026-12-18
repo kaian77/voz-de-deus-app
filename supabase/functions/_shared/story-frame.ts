@@ -1,10 +1,11 @@
-import { Image } from "npm:imagescript@1.3.0";
 
 /**
  * Foto quadrada do produto → story em pé (1080x1920): a foto inteira no meio e a própria foto bem desfocada
  * cobrindo o fundo (o Instagram corta a foto quadrada para a tela em pé e o pin ficava enorme, cortado).
  */
 export async function storyFrame(bytes: Uint8Array) {
+  // Importa só na hora: se a biblioteca não carregar, só o story fica sem moldura (o cron inteiro não cai)
+  const { Image } = await import("npm:imagescript@1.3.0");
   const W = 1080, H = 1920, TW = 27, TH = 48;
   const src = await Image.decode(bytes);
   const s = src.bitmap, sw = src.width, sh = src.height;
