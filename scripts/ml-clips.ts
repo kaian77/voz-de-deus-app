@@ -98,6 +98,25 @@ if (Deno.args[0] === "items") {
   }
   Deno.exit(0);
 }
+if (Deno.args[0] === "storytest") {
+  // Testa a foto de story em pé com capas reais do site (não posta nada)
+  const { ns, storeFor } = await import("../supabase/functions/_shared/nuvemshop.ts");
+  const { storyFrame } = await import("../supabase/functions/_shared/story-frame.ts");
+  const store = await storeFor(db, acc.user_id);
+  if (!store) throw new Error("sem loja");
+  // deno-lint-ignore no-explicit-any
+  const list = await ns<any[]>(store.token, store.storeId, "products?per_page=5&published=true&fields=id,name,images");
+  for (const p of list) {
+    const src = p.images?.[0]?.src;
+    if (!src) continue;
+    const t = performance.now();
+    const res = await fetch(src);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const out = await storyFrame(bytes).catch((e) => e as Error);
+    console.log(p.id, res.headers.get("content-type"), bytes.length, "→", out instanceof Error ? `ERRO ${out.message}` : `${out.length} bytes`, Math.round(performance.now() - t), "ms");
+  }
+  Deno.exit(0);
+}
 if (Deno.args[0] === "chat") {
   // Teste de acesso (só leitura): perguntas, mensagens pós-venda, etiqueta e nota fiscal
   const seller = acc.external_id;
