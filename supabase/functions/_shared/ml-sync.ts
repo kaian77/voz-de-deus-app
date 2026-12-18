@@ -522,7 +522,11 @@ function photoPlan(images: string[]) {
   return plan;
 }
 
+/** Desde 18/12/2026 (pedido do dono) as fotos vão para o ML idênticas às da loja: nada entra na fila de tratamento. */
+const TREAT_PHOTOS = false;
+
 async function queuePhotos(db: SupabaseClient, userId: string, products: { images: string[] }[]) {
+  if (!TREAT_PHOTOS) return 0;
   const rows = products.flatMap((p) => photoPlan(p.images).map(({ src, kind }) => ({ user_id: userId, source_url: src, kind })));
   if (!rows.length) return 0;
   for (let i = 0; i < rows.length; i += 500) {
@@ -543,6 +547,8 @@ const PHOTO_WAIT_MS = 2 * 3600_000;
 async function mlReadyImages(db: SupabaseClient, userId: string, images: string[]) {
   const list = images.slice(0, ML_PICTURES);
   if (!list.length) return { images: list, ready: false, wait: false };
+  // Fotos idênticas às da loja (sem recorte, fundo trocado ou foto gerada); ready = troca as do anúncio já no ar
+  if (!TREAT_PHOTOS) return { images: list, ready: true, wait: false };
   const plan = photoPlan(list);
   const { data } = await db.from("ml_photos").select("source_url,kind,status,result_url,created_at").in("source_url", list);
   const rows = data ?? [];

@@ -240,7 +240,8 @@ async function record(db: SupabaseClient, accountId: string, id: number, r: { do
 /** Fotos do anúncio: as da loja (capa + outras) e a capa de fundo branco tratada para o ML, se já existir. */
 async function photosFor(db: SupabaseClient, images: string[]) {
   const list = images.slice(0, MAX_PHOTOS);
-  if (!list.length) return list;
+  // Desde 18/12/2026 (pedido do dono): só as fotos da loja, idênticas, sem a capa tratada
+  if (list.length) return list;
   const { data } = await db.from("ml_photos").select("result_url").eq("source_url", list[0]).eq("kind", "cover").eq("status", "done").limit(1);
   const white = data?.[0]?.result_url as string | undefined;
   return white && list.length < MAX_PHOTOS ? [...list, white] : list;
