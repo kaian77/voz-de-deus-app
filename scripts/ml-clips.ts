@@ -110,7 +110,11 @@ if (Deno.args[0] === "packdiag") {
   // deno-lint-ignore no-explicit-any
   const ids = (ord.results ?? []).flatMap((o: any) => (o.order_items ?? []).map((i: any) => i.item?.id));
   console.log("itens de pedidos recentes", ids.join(","));
-  if (ids.length) await call("GET", `/items?ids=${ids.join(",")}&attributes=id,thumbnail,pictures,variations`);
+  if (ids.length) {
+    const r = await (await fetch(`${API}/items?ids=${ids.join(",")}&attributes=id,thumbnail,pictures,variations`, { headers: { Authorization: `Bearer ${token}` } })).json();
+    // deno-lint-ignore no-explicit-any
+    for (const x of r ?? []) console.log("MULTI", x.code, x.body?.id ?? JSON.stringify(x.body).slice(0, 200), (x.body?.pictures ?? []).length, "fotos");
+  }
   const recent = await (await fetch(`${API}/users/${acc.external_id}/items/search?status=active&order=start_time_desc&limit=6`, { headers: { Authorization: `Bearer ${token}` } })).json();
   for (const id of recent.results ?? []) {
     const it = await (await fetch(`${API}/items/${id}`, { headers: { Authorization: `Bearer ${token}` } })).json();
