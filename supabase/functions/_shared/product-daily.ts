@@ -6,6 +6,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { ns, storeFor, txt } from "./nuvemshop.ts";
 import { productCaption } from "./products.ts";
+import { storyFrame } from "./story-frame.ts";
 
 const FEED = [13, 19]; // horas de Brasília
 const STORY = [9, 15, 21];
@@ -73,6 +74,18 @@ export async function postProduct(db: SupabaseClient, userId: string, p: P, stor
   const status = approval ? "pending_approval" : "scheduled";
   const base = { user_id: userId, platforms: ["instagram"], status, created_by: "agent", scheduled_at: when.toISOString(), media: [{ url: p.image, type: "image" }], options: { product: { id: p.id, name: p.name, url: p.url }, source: "product_daily" } };
   if (story) {
+    // A capa do site é quadrada: o Instagram cortava para a tela em pé e o pin saía enorme e cortado.
+    // O story vai montado em pé (foto inteira no meio, a mesma foto desfocada no fundo); se falhar, vai a capa mesmo.
+    const framed = await (async () => {
+      const res = await fetch(p.image);
+      if (!res.ok) throw new Error(`foto ${res.status}`);
+      const jpg = await storyFrame(new Uint8Array(await res.arrayBuffer()));
+      const path = `${userId}/stories/${Date.now()}-${p.id}.jpg`;
+      const { error } = await db.storage.from("media").upload(path, jpg, { contentType: "image/jpeg", upsert: true });
+      if (error) throw error;
+      return db.storage.from("media").getPublicUrl(path).data.publicUrl;
+    })().catch((e) => { console.error("story em pé:", e instanceof Error ? e.message : e); return null; });
+    if (framed) base.media = [{ url: framed, type: "image" }];
     const { data, error } = await db.from("posts").insert({ ...base, title: `Story: ${p.name}`, kind: "story", caption: p.name, notes: `Story do dia. ${p.url}` }).select("id").single();
     if (error) throw error;
     return { post_id: null, story_id: data.id as string, status };

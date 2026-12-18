@@ -108,6 +108,20 @@ export async function cleanupStorage(db: SupabaseClient) {
     }
     if (changed) await db.from("posts").update({ media }).eq("id", p.id);
   }
+
+  // 3) Fotos de story montadas em pé (produto do dia): o Instagram já guardou; somem 1 dia depois de publicadas
+  const { data: stories } = await db.from("posts").select("id,media").eq("status", "published").eq("kind", "story")
+    .eq("options->>source", "product_daily").lt("published_at", ago(1)).gt("published_at", ago(8)).limit(60);
+  for (const p of stories ?? []) {
+    const m0 = (p.media ?? [])[0];
+    const path = m0 && !m0.removed && /\/stories\//.test(m0.url ?? "") ? storagePath(m0.url) : null;
+    if (!path) continue;
+    const { error } = await db.storage.from("media").remove([path]);
+    if (!error) {
+      removed.push(path);
+      await db.from("posts").update({ media: [{ ...m0, removed: true }, ...(p.media ?? []).slice(1)] }).eq("id", p.id);
+    }
+  }
   return removed.length ? { removed: removed.length } : undefined;
 }
 
