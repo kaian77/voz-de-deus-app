@@ -113,7 +113,8 @@ if (Deno.args[0] === "packdiag") {
   if (ids.length) {
     const r = await (await fetch(`${API}/items?ids=${ids.join(",")}&attributes=id,thumbnail,pictures,variations`, { headers: { Authorization: `Bearer ${token}` } })).json();
     // deno-lint-ignore no-explicit-any
-    for (const x of r ?? []) console.log("MULTI", x.code, x.body?.id ?? JSON.stringify(x.body).slice(0, 200), (x.body?.pictures ?? []).length, "fotos");
+    if (!Array.isArray(r)) console.log("MULTI falhou", JSON.stringify(r).slice(0, 300));
+    else for (const x of r) console.log("MULTI", x.code, x.body?.id ?? JSON.stringify(x.body).slice(0, 200), (x.body?.pictures ?? []).length, "fotos");
   }
   const recent = await (await fetch(`${API}/users/${acc.external_id}/items/search?status=active&order=start_time_desc&limit=6`, { headers: { Authorization: `Bearer ${token}` } })).json();
   for (const id of recent.results ?? []) {
@@ -196,6 +197,25 @@ if (Deno.args[0] === "stock0") {
     if (list.length < 200) break;
   }
   console.log("zerados:", fixed);
+  Deno.exit(0);
+}
+if (Deno.args[0] === "refotos") {
+  // Fotos do ML no padrão novo (pin a 80% com sombra, extras no fundo de estúdio): refaz as fotos tratadas e
+  // põe os produtos do ML (e da Shopee, que usa a mesma capa branca) de volta na fila. arg vazio = só conta.
+  const { requeueProducts } = await import("../supabase/functions/_shared/ml-sync.ts");
+  const { requeueShopee } = await import("../supabase/functions/_shared/shopee-sync.ts");
+  const { dispatchRender } = await import("../supabase/functions/_shared/product-video.ts");
+  const { count } = await db.from("ml_photos").select("id", { count: "exact", head: true }).eq("user_id", acc.user_id).in("kind", ["cover", "detail", "angle"]);
+  // deno-lint-ignore no-explicit-any
+  const ids = [...new Set(((acc.meta?.ml_sync?.done ?? []) as any[]).map((d) => Number(d.id)).filter((id) => id > 0))];
+  console.log("fotos tratadas:", count, "| produtos no ML:", ids.length);
+  if (Deno.args[1] !== "go") Deno.exit(0);
+  const { error } = await db.from("ml_photos").update({ status: "queued", attempts: 0, result_url: null, error: null, created_at: new Date().toISOString() })
+    .eq("user_id", acc.user_id).in("kind", ["cover", "detail", "angle"]);
+  if (error) throw error;
+  await dispatchRender("ml-photos.yml");
+  console.log("ML de volta na fila:", await requeueProducts(db, acc.id, ids));
+  console.log("Shopee de volta na fila:", await requeueShopee(db, acc.user_id, ids));
   Deno.exit(0);
 }
 if (Deno.args[0] === "requeue") {
