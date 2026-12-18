@@ -92,9 +92,14 @@ async function mlQueue(db: SupabaseClient, userId: string): Promise<PackOrder[] 
   const itemIds = [...new Set(open.flatMap((o) => (o.order_items ?? []).map((i: any) => i.item?.id)).filter(Boolean))] as string[];
   const items = new Map<string, any>();
   for (let k = 0; k < itemIds.length; k += 20) {
-    const r = await ml<any[]>(token, `/items?ids=${itemIds.slice(k, k + 20).join(",")}&attributes=id,thumbnail,pictures,variations`).catch(() => []);
-    for (const x of r ?? []) if (x?.body?.id) items.set(x.body.id, x.body);
+    const r = await ml<any>(token, `/items?ids=${itemIds.slice(k, k + 20).join(",")}&attributes=id,thumbnail,pictures,variations`).catch(() => null);
+    if (Array.isArray(r)) for (const x of r) if (x?.body?.id && x.code === 200) items.set(x.body.id, x.body);
   }
+  // A busca em lote às vezes falha ou volta sem alguns anúncios: pega esses um por um
+  await pool(itemIds.filter((id) => !items.has(id)), 6, async (id) => {
+    const it = await ml<any>(token, `/items/${id}?attributes=id,thumbnail,pictures,variations`).catch(() => null);
+    if (it?.id) items.set(it.id, it);
+  });
   const photo = (itemId: string, variationId?: number) => {
     const it = items.get(itemId);
     if (!it) return undefined;

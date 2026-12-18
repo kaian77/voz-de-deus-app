@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       cmd:
-        description: "probe | chat | report | kits | stock0 | requeue | sync | novideos | modelos"
+        description: "probe | chat | report | kits | stock0 | requeue | sync | novideos | modelos | refotos | packdiag"
         default: probe
       arg:
         description: "pics: ids separados por vírgula"
@@ -23,6 +23,7 @@ jobs:
       SUPABASE_PROJECT_NAME: ${{ vars.SUPABASE_PROJECT_NAME || 'supabase-citron-window' }}
       ML_APP_ID: ${{ secrets.ML_APP_ID || '5226202533888505' }}
       ML_CLIENT_SECRET: ${{ secrets.ML_CLIENT_SECRET }}
+      VIDEO_DISPATCH_TOKEN: ${{ secrets.VIDEO_DISPATCH_TOKEN }}
     steps:
       - name: Chaves do Supabase
         run: |
