@@ -1,14 +1,14 @@
-
 /**
  * Foto quadrada do produto → story em pé (1080x1920): a foto inteira no meio e a própria foto bem desfocada
  * cobrindo o fundo (o Instagram corta a foto quadrada para a tela em pé e o pin ficava enorme, cortado).
+ * jpeg-js é JavaScript puro: o imagescript não roda no servidor das functions ("unsupported arch/platform").
  */
+import jpeg from "npm:jpeg-js@0.4.4";
+
 export async function storyFrame(bytes: Uint8Array) {
-  // Importa só na hora: se a biblioteca não carregar, só o story fica sem moldura (o cron inteiro não cai)
-  const { Image } = await import("npm:imagescript@1.3.0");
   const W = 1080, H = 1920, TW = 27, TH = 48;
-  const src = await Image.decode(bytes);
-  const s = src.bitmap, sw = src.width, sh = src.height;
+  const src = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxMemoryUsageInMB: 256 });
+  const s = src.data, sw = src.width, sh = src.height;
   // fundo: média de cada bloco da foto (recorte em pé do meio) numa grade pequena…
   const cw = Math.min(sw, sh * W / H), ch = cw * H / W, cx = (sw - cw) / 2, cy = (sh - ch) / 2;
   const tiny = new Float32Array(TW * TH * 3);
@@ -24,7 +24,7 @@ export async function storyFrame(bytes: Uint8Array) {
     tiny[o] = r / n; tiny[o + 1] = g / n; tiny[o + 2] = b / n;
   }
   // …ampliada com mistura suave (vira desfoque) e um pouco escura para o pin se destacar
-  const out = new Image(W, H), d = out.bitmap;
+  const d = new Uint8Array(W * H * 4);
   for (let y = 0; y < H; y++) {
     const fy = Math.min(TH - 1, Math.max(0, (y + 0.5) * TH / H - 0.5)), y0 = Math.floor(fy), y1 = Math.min(TH - 1, y0 + 1), wy = fy - y0;
     for (let x = 0; x < W; x++) {
@@ -38,9 +38,20 @@ export async function storyFrame(bytes: Uint8Array) {
       d[i + 3] = 255;
     }
   }
-  // foto inteira no meio, com 40 px de margem dos lados
-  const fw = Math.min(1000, sw), fh = Math.round(sh * fw / sw);
-  const fg = fw === sw ? src : src.resize(fw, fh);
-  out.composite(fg, Math.round((W - fw) / 2), Math.round((H - fh) / 2));
-  return await out.encodeJPEG(88);
+  // foto inteira no meio, com 40 px de margem dos lados (ampliada/reduzida com mistura bilinear)
+  const fw = 1000, fh = Math.round(sh * fw / sw), ox = (W - fw) >> 1, oy = Math.round((H - fh) / 2);
+  for (let y = 0; y < fh; y++) {
+    const ty = oy + y;
+    if (ty < 0 || ty >= H) continue;
+    const fy = Math.min(sh - 1, Math.max(0, (y + 0.5) * sh / fh - 0.5)), y0 = Math.floor(fy), y1 = Math.min(sh - 1, y0 + 1), wy = fy - y0;
+    for (let x = 0; x < fw; x++) {
+      const fx = Math.min(sw - 1, Math.max(0, (x + 0.5) * sw / fw - 0.5)), x0 = Math.floor(fx), x1 = Math.min(sw - 1, x0 + 1), wx = fx - x0;
+      const a = (y0 * sw + x0) * 4, b = (y0 * sw + x1) * 4, c = (y1 * sw + x0) * 4, e = (y1 * sw + x1) * 4;
+      const o = (ty * W + ox + x) * 4;
+      for (let k = 0; k < 3; k++) {
+        d[o + k] = (s[a + k] * (1 - wx) + s[b + k] * wx) * (1 - wy) + (s[c + k] * (1 - wx) + s[e + k] * wx) * wy;
+      }
+    }
+  }
+  return jpeg.encode({ data: d, width: W, height: H }, 88).data as Uint8Array;
 }
