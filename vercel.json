@@ -33,6 +33,10 @@
       "destination": "/ceara.html"
     },
     {
+      "source": "/ceara-google",
+      "destination": "/ceara-google.html"
+    },
+    {
       "source": "/montagem/:slug",
       "destination": "/montagem.html"
     },
@@ -408,7 +412,16 @@
       ]
     },
     {
-      "source": "/ceara(.html)?",
+      "source": "/ceara/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/ceara(-google)?(.html)?",
       "headers": [
         {
           "key": "Cache-Control",
