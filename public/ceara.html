@@ -37,14 +37,14 @@ button,input{font:inherit;color:inherit}button{border:0;cursor:pointer;min-heigh
 #acao{position:absolute;right:92px;bottom:calc(22px + var(--b));width:74px;height:74px;border-radius:50%;background:rgba(251,245,232,.92);color:var(--tinta);font-weight:600;font-size:15px}#turbo{position:absolute;right:92px;bottom:calc(106px + var(--b));width:74px;height:54px;border-radius:8px;background:rgba(251,245,232,.92);color:var(--tinta);font-weight:600;font-size:15px}#turbo.on{background:var(--urucum);color:#fff}#cr{position:absolute;left:14px;bottom:calc(6px + var(--b));font-size:13px;text-shadow:0 1px 4px #033}
 #acao.on{background:var(--urucum);color:#fff}
 #joy{position:absolute;left:26px;bottom:calc(34px + var(--b));width:124px;height:124px;border-radius:50%;background:rgba(251,245,232,.17);border:2px solid rgba(251,245,232,.6)}#joy i{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:rgba(251,245,232,.9)}
-#dado{position:absolute;left:16px;top:calc(76px + var(--t));font:600 19px/1 "Barlow Condensed",sans-serif;text-shadow:0 1px 6px #033;white-space:nowrap}
+#dado{display:block;margin-top:8px;font:600 19px/1 "Barlow Condensed",sans-serif;text-shadow:0 1px 6px #033;white-space:nowrap}
 #tec{position:absolute;left:18px;bottom:30px;font-size:14px;text-shadow:0 1px 6px #033}
 #aviso{position:absolute;left:50%;top:30%;transform:translate(-50%,0);text-align:center;width:min(88vw,560px);text-shadow:0 2px 16px rgba(0,30,35,.85);transition:opacity .6s;opacity:0}#aviso strong{display:block;font:700 clamp(40px,10vw,68px)/.95 "Barlow Condensed",sans-serif}#aviso span{font-size:17px}
 @media(hover:hover) and (pointer:fine){#joy{display:none}}@media(pointer:coarse){#tec{display:none}}
 @media(max-height:480px){#mod{flex-direction:row}#acao{bottom:calc(88px + var(--b));right:14px}#mini{width:86px;height:86px}}
 </style>
-<div id="hud" hidden><div id="loc"><strong id="lug"></strong><span id="reg"></span></div><button id="mini" aria-label="Abrir mapa e lugares"><canvas width="224" height="224"></canvas></button>
-<div id="aviso"><strong id="avt"></strong><span id="avd"></span></div><div id="dado"></div><div id="tec">WASD anda · arraste olha · Shift corre · Espaço pula · 1 a pé, 2 buggy, 3 voo · M mapa</div>
+<div id="hud" hidden><div id="loc"><strong id="lug"></strong><span id="reg"></span><div id="dado"></div></div><button id="mini" aria-label="Abrir mapa e lugares"><canvas width="224" height="224"></canvas></button>
+<div id="aviso"><strong id="avt"></strong><span id="avd"></span></div><div id="tec">WASD anda · arraste olha · Shift corre · Espaço pula · 1 a pé, 2 buggy, 3 voo · M mapa</div>
 <div id="joy"><i></i></div><button id="acao">Pular</button><button id="turbo" hidden>Turbo</button><div id="cr">© OpenStreetMap</div>
 <div id="mod"><button data-m="pe" aria-pressed="true"><svg viewBox="0 0 26 22"><circle cx="14" cy="3.4" r="2.3"/><path d="M13 8l-3 6 4 2 1 5M10 14l-3 6M13 8l5 4M12.500 8L8 10"/></svg>A pé</button><button data-m="buggy" aria-pressed="false"><svg viewBox="0 0 26 22"><circle cx="6" cy="17" r="3.4"/><circle cx="20" cy="17" r="3.4"/><path d="M9.400 17h7.200M3 13l3-3h14l4 3M8 10l3-7h6l3 7"/></svg>Buggy</button><button data-m="voo" aria-pressed="false"><svg viewBox="0 0 26 22"><path d="M2 9c4-8 18-8 22 0-3-2-5-2-7 0-2-2-6-2-8 0-2-2-4-2-7 0zM4 9l8 9M22 9l-8 9"/><circle cx="13" cy="19" r="1.800"/></svg>Voar</button></div></div>
 <style>
