@@ -15,6 +15,7 @@ import { fixSharedListings, mlSyncStatus, queueKits, retryMlProblems, startMlSyn
 import { improveMlShowcase, mlReviews, setMlPremium } from "./ml-quality.ts";
 import { generateIdeas } from "./content-ideas.ts";
 import { deleteProduct, setStock } from "./store-manage.ts";
+import { salesForPeriod } from "./daily.ts";
 import { listPhotoJobs, publishPhotoJob, redoPhotoJobs } from "./photo-jobs.ts";
 
 type Ctx = { db: SupabaseClient; userId: string };
@@ -214,20 +215,23 @@ const TemplateData = z.object({
 
 const tools = {
   get_overview: {
-    description: "Resumo do Studio: contas conectadas, configurações da marca, próximos posts, posts aguardando aprovação, automações, comentários recentes e conversas esperando humano. Comece por aqui.",
+    description: "Resumo do Studio: vendas pagas do mês e do mês passado (site, Mercado Livre e Shopee), contas conectadas, configurações da marca, próximos posts, posts aguardando aprovação, automações, comentários recentes e conversas esperando humano. Comece por aqui.",
     input: z.object({}),
     run: async (ctx: Ctx) => {
       const now = new Date().toISOString();
-      const [accounts, upcoming, pending, automations, comments, waiting] = await Promise.all([
+      const [accounts, upcoming, pending, automations, comments, waiting, month, lastMonth] = await Promise.all([
         ctx.db.from("social_accounts").select("id,platform,username,display_name,followers_count,meta").eq("user_id", ctx.userId),
         ctx.db.from("posts").select("id,title,kind,platforms,scheduled_at,status").eq("user_id", ctx.userId).eq("status", "scheduled").gte("scheduled_at", now).order("scheduled_at").limit(15),
         ctx.db.from("posts").select("id,title,kind,platforms,scheduled_at").eq("user_id", ctx.userId).eq("status", "pending_approval").limit(20),
         ctx.db.from("automations").select("id,name,active,keywords,triggered_count").eq("user_id", ctx.userId),
         ctx.db.from("comment_events").select("from_username,text,status,reply_text,created_at").eq("user_id", ctx.userId).order("created_at", { ascending: false }).limit(10),
         ctx.db.from("conversations").select("id,channel,contact_name,handoff_reason,last_message_at").eq("user_id", ctx.userId).eq("status", "needs_human").limit(20),
+        salesForPeriod(ctx.db, ctx.userId, "month").catch((e) => ({ error: String(e) })),
+        salesForPeriod(ctx.db, ctx.userId, "last_month").catch((e) => ({ error: String(e) })),
       ]);
       return {
         now,
+        sales: { this_month: month, last_month: lastMonth },
         brand_settings: await settings(ctx),
         accounts: (accounts.data ?? []).map(({ meta: _meta, ...a }) => a),
         upcoming_posts: upcoming.data,
