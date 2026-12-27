@@ -144,7 +144,7 @@ export async function mlItemsByIds(token: string, list: string[], fields?: strin
       const batch = await ml<{ code: number; body: MlItem }[]>(token, `/items?ids=${list.slice(i, i + 20).join(",")}${attrs ? `&${attrs}` : ""}`);
       for (const r of batch) if (r.code === 200) items.push(r.body);
     } catch (e) {
-      if (!/deprecated/i.test(String((e as Error)?.message ?? e))) throw e;
+      if (!/deprecated|\b410\b/i.test(String((e as Error)?.message ?? e))) throw e;
       multigetOff = true;
     }
   }
