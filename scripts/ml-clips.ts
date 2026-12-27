@@ -95,6 +95,8 @@ if (Deno.args[0] === "items") {
     const it: any = await r.json();
     // deno-lint-ignore no-explicit-any
     console.log(id, it.status, it.sub_status, "|", it.title, "| family:", it.family_name, "| UP:", it.user_product_id, "| estoque", it.available_quantity, "| attrs", (it.attributes ?? []).filter((a: any) => ["MODEL", "PATTERN_NAME", "SELLER_SKU", "COLOR"].includes(a.id)).map((a: any) => `${a.id}=${a.value_name}`).join(", "), "| fotos", (it.pictures ?? []).map((p: any) => `${p.id} ${p.size} max ${p.max_size}`).join(" ; "), "|", it.permalink);
+    const inf = await fetch(`${API}/moderations/infractions/${acc.external_id}?related_item_id=${id}`, { headers: { Authorization: `Bearer ${token}` } });
+    console.log("  infrações", inf.status, (await inf.text()).slice(0, 2500));
   }
   Deno.exit(0);
 }
