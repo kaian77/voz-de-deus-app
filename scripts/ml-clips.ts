@@ -98,6 +98,37 @@ if (Deno.args[0] === "items") {
   }
   Deno.exit(0);
 }
+if (Deno.args[0] === "pause" || Deno.args[0] === "resume") {
+  // Pausar/reativar anúncios. arg com nomes ("cerejeira,narciso") só lista os parecidos; arg com ids (MLB...) muda o status.
+  // Os pausados ficam em meta.ml_hold para a sincronização não reativar.
+  const { mlSellerItems, ML_LOOKUP_FIELDS } = await import("../supabase/functions/_shared/mercadolivre.ts");
+  const list = String(Deno.args[1] ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  const ids = list.filter((x) => /^MLB\d+$/.test(x));
+  if (!ids.length) {
+    const all = await mlSellerItems(token, acc.external_id, 1000, "", ML_LOOKUP_FIELDS);
+    console.log(all.length, "anúncios lidos");
+    for (const i of all) {
+      const n = norm(`${i.title} ${i.family_name ?? ""}`);
+      if (list.some((t) => n.includes(norm(t).trim()))) console.log("ACHEI", i.id, i.status, i.sub_status, "|", i.title, "|", i.family_name);
+    }
+    Deno.exit(0);
+  }
+  const pause = Deno.args[0] === "pause";
+  const { data: fresh, error: readErr } = await db.from("social_accounts").select("meta").eq("id", acc.id).single();
+  if (readErr) throw readErr;
+  const hold = new Set<string>(fresh.meta?.ml_hold ?? []);
+  for (const id of ids) pause ? hold.add(id) : hold.delete(id);
+  const { error } = await db.from("social_accounts").update({ meta: { ...fresh.meta, ml_hold: [...hold] } }).eq("id", acc.id);
+  if (error) throw error;
+  let failed = false;
+  for (const id of ids) {
+    await ml(token, `/items/${id}`, { method: "PUT", body: { status: pause ? "paused" : "active" } })
+      .catch((e) => { failed = true; console.log(id, "erro:", e.message); });
+    const it = await ml(token, `/items/${id}`);
+    console.log("AGORA", id, it.status, it.sub_status, "|", it.title);
+  }
+  Deno.exit(failed ? 1 : 0);
+}
 if (Deno.args[0] === "packdiag") {
   // Diagnóstico (só leitura): fotos dos pedidos do ML na Separação e fotos dos anúncios mais novos
   const { packingQueue } = await import("../supabase/functions/_shared/packing.ts");

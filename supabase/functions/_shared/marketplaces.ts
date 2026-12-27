@@ -306,6 +306,11 @@ export async function publishToMercadoLivre(
   const existing = await findMlListing(token, acc.external_id, product.name, product.sku, sellerItems, new Set(product.exclude_ids ?? []));
   if (existing) {
     const id = existing.id;
+    // Pausado a pedido do dono (scripts/ml-clips.ts pause → meta.ml_hold): a sincronização não mexe nem reativa.
+    // Se ele reativar no painel do ML, o anúncio volta a ser atualizado normalmente.
+    if (existing.status === "paused" && (acc.meta?.ml_hold ?? []).includes(id)) {
+      return { id, permalink: existing.permalink, price: existing.price, status: "paused", sub_status: existing.sub_status ?? [], updated: false, warnings };
+    }
     await setDescription(id, true);
     const changes: Record<string, unknown> = { available_quantity: product.stock ?? DEFAULT_ML_STOCK };
     // Fotos já no padrão do ML (fundo branco, 1200x1200) sempre substituem; as da loja, só em anúncio inativo

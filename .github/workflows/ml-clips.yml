@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       cmd:
-        description: "probe | chat | report | kits | stock0 | requeue | sync | novideos | modelos | refotos | packdiag"
+        description: "probe | chat | report | kits | stock0 | requeue | sync | novideos | modelos | refotos | packdiag | pause | resume"
         default: probe
       arg:
         description: "pics: ids separados por vírgula"
