@@ -224,11 +224,13 @@ export async function runMlAgent(db: SupabaseClient) {
   const out: Record<string, number> = {};
   for (const acc of accounts ?? []) {
     if (["paginaspro", "canal", "noticias"].includes(String(brandOf(acc.meta)))) continue;
+    // Mensagens de antes de ligar (mais de 24 h) ficam de fora: a equipe já tratou pelo app
+    const since = acc.meta?.ml_agent ?? new Date(Date.now() - 86_400_000).toISOString();
     if (!acc.meta?.ml_agent) {
       // 1ª vez: as conversas do ML nasciam com a IA desligada; liga todas (depois disso o botão de cada conversa manda)
       await db.from("conversations").update({ ai_enabled: true }).eq("account_id", acc.id);
       const { data: fresh } = await db.from("social_accounts").select("meta").eq("id", acc.id).single();
-      await db.from("social_accounts").update({ meta: { ...(fresh?.meta ?? {}), ml_agent: true } }).eq("id", acc.id);
+      await db.from("social_accounts").update({ meta: { ...(fresh?.meta ?? {}), ml_agent: since } }).eq("id", acc.id);
     }
     const { data: settings } = await db.from("brand_settings").select("agent_enabled,handoff_phone").eq("user_id", acc.user_id).maybeSingle();
     if (!settings?.agent_enabled) continue;
@@ -238,7 +240,7 @@ export async function runMlAgent(db: SupabaseClient) {
       await alertBoss(db, c, settings.handoff_phone, c.meta.boss_alert).catch((e) => console.error("aviso da chefe (ml)", c.id, e));
     }
     const { data: waiting } = await db.from("conversations").select("*").eq("account_id", acc.id).eq("status", "needs_human").eq("ai_enabled", true)
-      .gte("last_inbound_at", new Date(Date.now() - MAX_AGE_MS).toISOString()).order("last_inbound_at", { ascending: false }).limit(50);
+      .gte("last_inbound_at", since).gte("last_inbound_at", new Date(Date.now() - MAX_AGE_MS).toISOString()).order("last_inbound_at", { ascending: false }).limit(50);
     let done = 0;
     for (const conv of waiting ?? []) {
       if (done >= PER_RUN) break;
