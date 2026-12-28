@@ -13,6 +13,7 @@ import { wahaKeepAlive } from "../_shared/whatsapp.ts";
 import { runSaleAlerts } from "../_shared/sale-alerts.ts";
 import { runDailyDigest } from "../_shared/daily.ts";
 import { runMlInbox } from "../_shared/ml-inbox.ts";
+import { runMlAgent } from "../_shared/ml-agent.ts";
 import { runDailyVideos } from "../_shared/video-autopilot.ts";
 import { runPaginasproAutopilot } from "../_shared/paginaspro-content.ts";
 import { sendPendingReviewEmails } from "../_shared/reviews.ts";
@@ -107,6 +108,10 @@ Deno.serve(async (req) => {
       : undefined;
     // Perguntas e mensagens de pedido do Mercado Livre na caixa de entrada (a função controla o intervalo de 3 min)
     const mlinbox = await runMlInbox(db).catch((e) => [{ error: e instanceof Error ? e.message : String(e) }]);
+    // Atendente do Mercado Livre (responde e avisa a chefe), em segundo plano
+    const mlagent = runMlAgent(db).catch((e) => console.error("atendente ml", e));
+    if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(mlagent);
+    else await mlagent;
     // Agenda online da PáginasPro: lembrete por e-mail 1 dia antes (a partir das 9h)
     const agenda = new Date().getUTCMinutes() % 10 === 1
       ? await runAgendaEmails(db).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }))

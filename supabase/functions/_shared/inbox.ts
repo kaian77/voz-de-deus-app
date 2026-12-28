@@ -12,6 +12,7 @@ import { brandOf, isPaginasPro } from "./brand.ts";
 import { paginasproReply } from "./paginaspro-agent.ts";
 import { newsReply } from "./news-agent.ts";
 import { mlSend } from "./ml-inbox.ts";
+import { answerMl } from "./ml-agent.ts";
 
 export type Channel = "instagram" | "whatsapp" | "mercadolivre";
 type Sender = "contact" | "ai" | "human" | "agent";
@@ -139,7 +140,11 @@ export async function sendMessage(db: SupabaseClient, conversationId: string, te
     // ML não tem janela de 24h; resposta vai para a pergunta aberta ou para a conversa do pedido
     const externalId = await mlSend(db, conv, conv.social_accounts.external_id, text);
     const { data: msg } = await db.from("messages").insert({ user_id: conv.user_id, conversation_id: conv.id, direction: "out", sender, text, external_id: externalId ?? null }).select().single();
-    await db.from("conversations").update({ last_message_at: new Date().toISOString(), unread: 0 }).eq("id", conv.id);
+    // Resposta da equipe pelo Studio encerra o "com a chefe" (ver ml-agent.ts)
+    const { data: now } = await db.from("conversations").select("meta").eq("id", conv.id).single();
+    await db.from("conversations").update({
+      last_message_at: new Date().toISOString(), unread: 0, ...(sender !== "ai" && now?.meta?.boss ? { meta: { ...now.meta, boss: null } } : {}),
+    }).eq("id", conv.id);
     return msg;
   }
   const isWaha = conv.social_accounts.meta?.provider === "waha";
@@ -428,6 +433,10 @@ export async function draftReply(db: SupabaseClient, conversation: any) {
 /** Responde automaticamente se o agente estiver ligado para a marca e para a conversa. */
 export async function autoReply(db: SupabaseClient, conversation: any, inboundMessageId: string) {
   if (!aiEnabled() || !conversation.ai_enabled || conversation.status === "needs_human") return;
+  if (conversation.channel === "mercadolivre") {
+    await answerMl(db, conversation, true); // "Devolver para a IA"
+    return;
+  }
   // Conta da PáginasPro: atendente próprio (sites), nunca o da loja
   const { data: acc } = await db.from("social_accounts").select("meta").eq("id", conversation.account_id).maybeSingle();
   if (isPaginasPro(acc?.meta)) return paginasproReply(db, conversation, inboundMessageId);
