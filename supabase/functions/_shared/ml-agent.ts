@@ -1,4 +1,4 @@
-// Atendente do Mercado Livre: responde sozinho perguntas de anúncio e mensagens de pedido, e manda tudo para o
+// Atendente do Mercado Livre: responde sozinho perguntas de anúncio e mensagens de pedido quando sabe; o resto vai para o
 // WhatsApp da chefe (brand_settings.handoff_phone). Troca, defeito, reclamação, reembolso, cancelamento e dúvida que
 // a IA não sabe NÃO são resolvidos pela IA: viram aviso para a chefe com o que o cliente pediu.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -126,20 +126,16 @@ async function patchMeta(db: SupabaseClient, id: string, patch: Record<string, u
   await db.from("conversations").update({ ...extra, meta: { ...(data?.meta ?? {}), ...patch } }).eq("id", id);
 }
 
-/** Texto do WhatsApp para a chefe. */
-export function bossText(o: { question: boolean; title: string; items?: string[]; customer: string; summary: string; reply: string; handoff: boolean; ack: boolean }) {
+/** Texto do WhatsApp para a chefe: só o que a IA não resolve (dúvida que não sabe, troca, defeito...). */
+export function bossText(o: { question: boolean; title: string; items?: string[]; customer: string; summary: string; ack: boolean }) {
   return [
-    o.handoff ? "🔔 *Mercado Livre: precisa de você*" : "💬 *Mercado Livre: já respondi*",
-    o.question ? `Pergunta no anúncio: ${o.title}` : `Pedido ${o.title}`,
+    o.question ? "❓ *Mercado Livre: dúvida que não sei responder*" : `📦 *Mercado Livre: pedido ${o.title}*`,
+    o.question ? `Anúncio: ${o.title}` : "",
     o.items?.length ? `Comprou: ${o.items.join(", ")}` : "",
-    "",
     o.summary ? `*O que quer:* ${o.summary}` : "",
     `*Cliente escreveu:* ${o.customer.slice(0, 500)}`,
-    o.reply ? `*Respondi:* ${o.reply}` : "",
-    o.handoff
-      ? `\n${o.ack ? "Avisei que a equipe vai verificar. " : "Ainda sem resposta para o cliente. "}Responda pelo app do Mercado Livre ou aqui: https://voz-de-deus-app.vercel.app/studio/mensagens`
-      : "",
-  ].filter((l, i) => l || i === 3).join("\n");
+    `${o.ack ? "Já avisei o cliente que a equipe vai verificar. " : "O cliente ainda está sem resposta. "}Responda pelo app do Mercado Livre ou aqui: https://voz-de-deus-app.vercel.app/studio/mensagens`,
+  ].filter(Boolean).join("\n");
 }
 
 /** Manda o aviso; se o WhatsApp falhar, fica guardado em meta.boss_alert e o cron tenta de novo. */
@@ -190,7 +186,7 @@ export async function answerMl(db: SupabaseClient, conv: any, force = false) {
   d.reply = String(d.reply ?? "").trim();
   if (withBoss || needsBoss(customer, question ? "question" : "pack") || forbidden(d.reply) || d.reply.length > 350 || (!d.reply && !(d.ignore && !question))) d.handoff = true;
 
-  let reply = "", ack = false;
+  let ack = false;
   if (d.handoff) {
     // Pergunta de anúncio só aceita UMA resposta: fica livre para a chefe. No pedido, avisa o cliente que recebemos.
     if (!question && !withBoss) {
@@ -199,7 +195,6 @@ export async function answerMl(db: SupabaseClient, conv: any, force = false) {
   } else if (d.reply) {
     try {
       await sendMessage(db, conv.id, d.reply, "ai");
-      reply = d.reply;
       // Duas perguntas seguidas no anúncio: a resposta vai na última; as outras também contam no tempo de resposta
       for (let i = from; question && i < Math.min(history.length - 1, from + 3); i++) {
         await sendMessage(db, conv.id, "Respondi na sua outra pergunta aqui no anúncio 😊", "ai").catch(() => {});
@@ -214,12 +209,12 @@ export async function answerMl(db: SupabaseClient, conv: any, force = false) {
   } else {
     await patchMeta(db, conv.id, { boss: null, ai_ignored: d.ignore && !d.reply ? true : null }, { status: "open", handoff_reason: null });
   }
-  if (d.ignore && !d.handoff) return "ignored";
+  if (!d.handoff) return d.reply ? "replied" : "ignored";
   await alertBoss(db, conv, settings.handoff_phone, bossText({
     question, title: question ? conv.meta.item_title ?? conv.meta.item_id : String(conv.meta?.pack_id ?? ""),
-    items: question ? undefined : context?.itens, customer, summary: d.summary, reply, handoff: d.handoff, ack,
+    items: question ? undefined : context?.itens, customer, summary: d.summary, ack,
   })).catch((e) => console.error("aviso da chefe (ml)", conv.id, e));
-  return d.handoff ? "boss" : "replied";
+  return "boss";
 }
 
 /** Cron: responde o que chegou no ML e reenvia avisos que não saíram. */
