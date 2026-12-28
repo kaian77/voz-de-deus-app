@@ -25,22 +25,40 @@ const shortNumber = (o: Order) => (o.channel === "nuvemshop" ? `#${o.number}` : 
 const pieces = (o: Order) => o.items.reduce((s, i) => s + i.qty, 0);
 
 // ---------- voz ----------
+const VOICE_KEY = "packing_voice";
+// Vozes de brincadeira do iPhone/Mac, que soam piores que a padrão
+const NOVELTY = /eddy|flo\b|grandma|grandpa|reed|rocko|sandy|shelley/i;
+const savedVoice = () => { try { return localStorage.getItem(VOICE_KEY) ?? ""; } catch { return ""; } };
+/** Vozes em português do aparelho, da mais natural para a mais robótica. */
+function ptVoices() {
+  const score = (v: SpeechSynthesisVoice) =>
+    (v.lang.replace("_", "-") === "pt-BR" ? 100 : 0)
+    + (/natural|neural|premium/i.test(v.name) ? 50 : /enhanced|aprimorad|melhorad|siri/i.test(v.name) ? 40 : /google/i.test(v.name) ? 20 : 0)
+    - (NOVELTY.test(v.name) ? 30 : 0) - (/compact/i.test(v.voiceURI) ? 5 : 0);
+  return (window.speechSynthesis?.getVoices() ?? []).filter((v) => /^pt/i.test(v.lang)).sort((a, b) => score(b) - score(a));
+}
 function pickVoice() {
-  const voices = window.speechSynthesis?.getVoices() ?? [];
-  return voices.find((v) => v.lang === "pt-BR" && /google|luciana|francisca|antonio/i.test(v.name))
-    ?? voices.find((v) => v.lang === "pt-BR") ?? voices.find((v) => v.lang.startsWith("pt"));
+  const list = ptVoices();
+  const saved = savedVoice();
+  return list.find((v) => v.voiceURI === saved) ?? list[0];
+}
+let muted = true;
+function setMuted(m: boolean) {
+  muted = m;
+  if (m) window.speechSynthesis?.cancel();
 }
 function speak(text: string) {
   const s = window.speechSynthesis;
-  if (!s) return false;
+  if (!s || muted) return false;
   s.cancel();
   // alguns navegadores perdem a fala dita logo depois do cancel
   setTimeout(() => {
+    if (muted) return;
     const u = new SpeechSynthesisUtterance(text);
     u.lang = "pt-BR";
     const v = pickVoice();
     if (v) u.voice = v;
-    u.rate = 0.95;
+    u.rate = 1.05;
     s.speak(u);
   }, 60);
   return true;
@@ -292,6 +310,35 @@ function TeamLink() {
   );
 }
 
+/** Trocar a voz: as vozes em português que este aparelho tem. */
+function VoicePicker() {
+  const [list, setList] = useState(ptVoices);
+  const [sel, setSel] = useState(() => pickVoice()?.voiceURI ?? "");
+  useEffect(() => {
+    const s = window.speechSynthesis;
+    if (!s) return;
+    const f = () => { setList(ptVoices()); setSel(pickVoice()?.voiceURI ?? ""); };
+    f();
+    s.addEventListener?.("voiceschanged", f);
+    return () => s.removeEventListener?.("voiceschanged", f);
+  }, []);
+  if (list.length < 2) return null;
+  const change = (uri: string) => {
+    try { localStorage.setItem(VOICE_KEY, uri); } catch { /* sem armazenamento: vale a melhor voz */ }
+    setSel(uri);
+    setMuted(false);
+    speak("Pedido de Maria, Shopee. 2 Estrela.");
+  };
+  return (
+    <label className="voice">
+      <span>Trocar a voz (toca um exemplo)</span>
+      <select value={sel} onChange={(e) => change(e.target.value)}>
+        {list.map((v, i) => <option key={v.voiceURI} value={v.voiceURI}>{`Voz ${i + 1}: ${v.name}`}</option>)}
+      </select>
+    </label>
+  );
+}
+
 export default function Packing() {
   const { key: shareKey } = useParams();
   const shared = !!shareKey;
@@ -303,6 +350,12 @@ export default function Packing() {
     staleTime: 60 * 1000,
   });
   const [started, setStarted] = useState(false);
+  const [voice, setVoice] = useState(false);
+  const turnVoice = (on: boolean) => {
+    setMuted(!on);
+    setVoice(on);
+  };
+  useEffect(() => () => setMuted(true), []);
   const [camera, setCamera] = useState(true);
   const [camTry, setCamTry] = useState(0);
   const [order, setOrder] = useState<Order | null>(null);
@@ -405,8 +458,13 @@ export default function Packing() {
         <style>{CSS}</style>
         <div className="start">
           <h2>Separação de pedidos</h2>
-          <p>Mostre a etiqueta para a câmera e a página fala o que vai no pacote. Deixe esta página aberta e o som do celular ligado.</p>
-          <button type="button" onClick={() => { speak("Pronto. Pode mostrar a etiqueta."); setStarted(true); }}>Começar</button>
+          <p>Mostre a etiqueta para a câmera e a página mostra o que vai no pacote.</p>
+          <h3 id="pk-ask">Deseja ativar a voz?</h3>
+          <div className="ask" role="group" aria-labelledby="pk-ask">
+            <button type="button" onClick={() => { turnVoice(true); speak("Pronto. Pode mostrar a etiqueta."); setStarted(true); }}>Sim</button>
+            <button type="button" className="no" onClick={() => { turnVoice(false); setStarted(true); }}>Não, sem som</button>
+          </div>
+          <VoicePicker />
           {shared ? (q.isError ? <p className="alert" role="alert">{(q.error as Error).message}</p> : <InstallApp />) : (
             <>
               <TeamLink />
@@ -428,7 +486,10 @@ export default function Packing() {
           <form className="go" onSubmit={goTyped}>
             <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Nº ou etiqueta" aria-label="Número do pedido ou código da etiqueta" enterKeyHint="go" />
           </form>
-          <button type="button" className="vbtn" aria-pressed={camera} onClick={() => setCamera(!camera)}>{camera ? "Câmera ligada" : "Câmera desligada"}</button>
+          <div className="tog">
+            <button type="button" className="vbtn" aria-pressed={voice} onClick={() => { turnVoice(!voice); if (!voice) speak("Voz ligada."); }}>{voice ? "Voz ligada" : "Voz desligada"}</button>
+            <button type="button" className="vbtn" aria-pressed={camera} onClick={() => setCamera(!camera)}>{camera ? "Câmera ligada" : "Câmera desligada"}</button>
+          </div>
         </div>
         <p className="counts">
           {q.isLoading ? "Buscando os pedidos…" : q.isError ? (q.error as Error).message || "Não consegui buscar os pedidos agora." : (
@@ -478,7 +539,7 @@ export default function Packing() {
         )}
       </main>
 
-      {order && (
+      {order && voice && (
         <div className="bar">
           <button type="button" className="rep" onClick={() => speak(orderPhrase(order))}>Repetir</button>
         </div>
@@ -498,7 +559,8 @@ const CSS = `
 .pk .back{font:800 26px/1 "Barlow Condensed",sans-serif;text-decoration:none;color:var(--ink);padding:4px 6px}
 .pk h1{font:800 26px/1 "Barlow Condensed",sans-serif;margin:0;flex:1}
 .pk .go input{width:150px;height:44px;border:2px solid var(--ink);background:var(--card);color:var(--ink);font:600 17px Barlow,sans-serif;padding:0 10px;border-radius:6px}
-.pk .vbtn{height:44px;padding:0 14px;border:2px solid var(--ink);background:var(--card);border-radius:6px;font-weight:600}
+.pk .tog{display:flex;gap:10px;flex:1 1 100%}
+.pk .vbtn{flex:1;white-space:nowrap;height:44px;padding:0 14px;border:2px solid var(--ink);background:var(--card);border-radius:6px;font-weight:600}
 .pk .vbtn[aria-pressed=false]{opacity:.55}
 .pk .warnline{margin:8px 0 0;font-size:14px;color:var(--warn);font-weight:600}
 .pk main{max-width:900px;margin:0 auto;padding:8px max(4vw,12px)}
@@ -538,7 +600,12 @@ const CSS = `
 .pk .start{min-height:100dvh;display:grid;place-content:center;gap:16px;padding:24px;max-width:460px;margin:0 auto;text-align:center}
 .pk .start h2{font:800 42px/1.05 "Barlow Condensed",sans-serif;margin:0}
 .pk .start p{margin:0;font-size:18px}
-.pk .start>button{min-height:68px;border:3px solid var(--ink);background:var(--ink);color:var(--card);border-radius:8px;font:800 28px "Barlow Condensed",sans-serif}
+.pk .start h3{font:800 28px/1.1 "Barlow Condensed",sans-serif;margin:8px 0 0}
+.pk .ask{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pk .ask .no{background:var(--card);color:var(--ink)}
+.pk .voice{display:grid;gap:6px;text-align:left;font-size:15px;color:var(--muted)}
+.pk .voice select{height:48px;width:100%;border:2px solid var(--ink);border-radius:8px;background:var(--card);color:var(--ink);font:600 16px Barlow,sans-serif;padding:0 10px}
+.pk .ask button{min-height:68px;border:3px solid var(--ink);background:var(--ink);color:var(--card);border-radius:8px;font:800 28px "Barlow Condensed",sans-serif}
 .pk .team{display:grid;gap:8px;text-align:left;background:var(--card);border:2px solid var(--ink);border-radius:8px;padding:14px;margin-top:8px}
 .pk .team b{font:800 22px "Barlow Condensed",sans-serif}
 .pk .team span{font-size:15px;color:var(--muted)}
