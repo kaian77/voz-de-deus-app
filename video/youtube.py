@@ -52,11 +52,13 @@ CINEMATIC = (
 )
 
 
-# Estilo colagem (estilo Vox): gravuras antigas em P&B que viram fotos recortadas; mapas antigos para as rotas
-COLLAGE = ("vintage 19th century engraving illustration, black and white etching, crosshatching, high contrast, "
-           "single clear subject, plain light background, no text, no letters, no watermark")
-COLLAGE_MAP = ("antique hand-drawn parchment map, old cartography, sepia ink, coastlines and mountains, top-down view, "
-               "no text, no letters, no labels, no watermark")
+# Estilo colagem (estilo Vox): pinturas clássicas coloridas que viram fotos recortadas; mapas antigos para as rotas
+COLLAGE = ("epic biblical scene, realistic painted illustration, bright vivid colors, clear daylight, sharp focus, fine details, "
+           "expressive faces, single clear subject, full bleed scene, no text, no letters, no watermark")
+COLLAGE_STICKER = ("realistic painted illustration of one full-body figure, head to feet visible, bright vivid colors, clear light, "
+                   "sharp fine details, isolated on a plain light beige background, no text, no letters, no watermark")
+COLLAGE_MAP = ("flat antique world map, old cartography seen straight from above, parchment texture, blue sea, coastlines, tiny mountains and rivers, "
+               "full bleed, no text, no letters, no labels, no watermark")
 
 
 def now():
@@ -449,12 +451,12 @@ def ass_time(s):
     return f"{int(s // 3600)}:{int(s % 3600 // 60):02d}:{s % 60:05.2f}"
 
 
-def captions(words, short, w, h, path, hook=None, low=False, title=None):
+def captions(words, short, w, h, path, hook=None, low=False, title=None, collage=False):
     """Legendas .ass no estilo dos Shorts que viralizam: 2 palavras por vez, a falada em amarelo e pulando, números e
     palavras-chave em verde; no Short o título fica num cartão branco no alto depois do gancho."""
     # Short: um pouco abaixo do meio (fora da área dos botões do app); longo: embaixo.
     # low (bonequinhos): logo abaixo dos pés do boneco, ainda acima dos botões do app
-    size, per, align, margin = (140, 2, 2, int(h * (0.24 if low else 0.30))) if short else (56, 6, 2, 70)
+    size, per, align, margin = (120 if collage else 140, 2, 2, int(h * (0.24 if low else 0.215 if collage else 0.30))) if short else (56, 6, 2, 70)
     head = (
         "[Script Info]\nScriptType: v4.00+\nWrapStyle: 0\n"
         f"PlayResX: {w}\nPlayResY: {h}\n\n"
@@ -462,9 +464,9 @@ def captions(words, short, w, h, path, hook=None, low=False, title=None):
         "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
         f"Style: Cap,Poppins,{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,{9 if short else 4},"
         f"{2 if short else 1},{align},60,60,{margin},1\n"
-        f"Style: Hook,Poppins,{150 if short else 110},&H0000D7FF,&H0000D7FF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,{11 if short else 8},4,8,60,60,0,1\n"
+        f"Style: Hook,Poppins,{120 if collage else 150 if short else 110},&H0000D7FF,&H0000D7FF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,{11 if short else 8},4,8,60,60,0,1\n"
         # Cartão do título (fundo branco opaco, texto escuro): BorderStyle 3, o contorno vira a margem do cartão
-        "Style: Head,Poppins,58,&H00332419,&H00332419,&H00FFFFFF,&H50000000,-1,0,0,0,100,100,0,0,3,16,0,8,90,90,0,1\n\n"
+        f"Style: Head,Poppins,{50 if collage else 58},&H00332419,&H00332419,&H00FFFFFF,&H50000000,-1,0,0,0,100,100,0,0,3,16,0,8,90,90,0,1\n\n"
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
     # Agrupa as palavras: no máximo `per` por bloco, quebrando em pontuação
@@ -498,19 +500,26 @@ def captions(words, short, w, h, path, hook=None, low=False, title=None):
     if hook:
         # Texto do gancho (o mesmo da capa) entra com impacto nos primeiros segundos
         txt = hook.upper().replace("{", "").replace("}", "")
-        pos = f"\\pos({w // 2},{int(h * (0.16 if short else 0.10))})"
+        pos = f"\\pos({w // 2},{int(h * (0.045 if collage else 0.16 if short else 0.10))})"
         lines.insert(0, f"Dialogue: 1,{ass_time(0.05)},{ass_time(2.4 if short else 3.2)},Hook,,0,0,0,,"
                         f"{{{pos}\\fad(0,300)\\fscx140\\fscy140\\t(0,220,\\fscx100\\fscy100)}}{txt}")
     if short and title and words:
         # Título fixo no alto (como o cartão dos vídeos que viralizam): entra quando o gancho sai e fica até o fim
         tt = title.replace("{", "").replace("}", "").strip()
-        if len(tt) > 44:
+        if collage:  # título inteiro, em até 2 linhas (a colagem começa embaixo dele)
+            tt = tt[:88]
+        elif len(tt) > 44:
             tt = tt[:42].rsplit(" ", 1)[0] + "…"
         end = words[-1]["t"] + words[-1]["d"] + 2.0
-        lines.insert(0, f"Dialogue: 2,{ass_time(2.5)},{ass_time(end)},Head,,0,0,0,,{{\\pos({w // 2},{int(h * 0.075)})\\fad(250,0)}}{tt}")
+        lines.insert(0, f"Dialogue: 2,{ass_time(2.5)},{ass_time(end)},Head,,0,0,0,,{{\\pos({w // 2},{int(h * (0.062 if collage else 0.075))})\\fad(250,0)}}{tt}")
     with open(path, "w", encoding="utf-8") as f:
         f.write(head + "\n".join(lines) + "\n")
 
+
+# "(Gênesis 6:22)" no meio da frase soa estranho lido em voz alta; a referência já aparece na etiqueta da cena
+VERSE = re.compile(r"\s*[(\[][^()\[\]]*\d+\s*[:.]\s*\d+[^()\[\]]*[)\]]")
+
+OLD_LOOK = re.compile(r",?\s*(?:in\s+)?(?:black[- ]and[- ]white|monochrome|sepia|(?:vintage\s+)?19th[- ]century|engraving(?:\s+style)?|etching|crosshatching)\b", re.I)
 
 # Números, valores e anos ganham cor própria na legenda (o olho para neles)
 KEYWORD = re.compile(r"\d")
@@ -596,8 +605,15 @@ def render(video, work, channel=None):
 
     def look_for(sc):
         if collage:
-            return COLLAGE_MAP if sc.get("layout") == "map" else COLLAGE
+            return {"map": COLLAGE_MAP, "sticker": COLLAGE_STICKER}.get(sc.get("layout"), COLLAGE)
         return look
+
+    def size_for(sc):
+        """Colagem em pé: a foto ocupa um quadrado da tela. Pedir quadrada (o que os geradores fazem de verdade) evita
+        cortar as laterais e ampliar o miolo, que era o que deixava a imagem pequena e borrada."""
+        if collage and short:
+            return (1080, 1440) if sc.get("layout") == "sticker" else (1080, 1080)
+        return w, h
 
     clips, lens, voices, words, chapters, starts, t = [], [], [], [], [], [], 0.0
     missing = []
@@ -607,7 +623,7 @@ def render(video, work, channel=None):
     for i, sc in enumerate(scenes):
         log(f"  cena {i + 1}/{len(scenes)}")
         mp3 = os.path.join(work, f"v{i}.mp3")
-        ws = speak(sc["narration"], voice, mp3)
+        ws = speak(VERSE.sub("", sc["narration"]) or sc["narration"], voice, mp3)
         audio = pcm(mp3)
         a_len = len(audio) / SR
         lead = 0.12
@@ -617,10 +633,12 @@ def render(video, work, channel=None):
             clips.append({**sc, "start": t, "length": length, "advance": length - XF})
         else:
             prompt = hero(sc["image"], script) if cine else sc["image"]
+            if collage:  # roteiro escrito antes da colagem colorida ainda pede gravura em preto e branco
+                prompt = OLD_LOOK.sub("", prompt)
             # Cinemático: mesma semente em todas as cenas ajuda o rosto do protagonista a sair parecido
             if i % step and not sc.get("chapter"):
                 reuse.append(i)
-            elif not image(prompt, w, h, img, base_seed if cine else base_seed + i, style=look_for(sc)):
+            elif not image(prompt, *size_for(sc), img, base_seed if cine else base_seed + i, style=look_for(sc)):
                 missing.append((i, prompt))
             clips.append({"img": img, "length": length, "advance": length - XF, "motion": sc.get("motion") or "zoom_in",
                           "layout": sc.get("layout") or "photo", "label": sc.get("label") or ""})
@@ -638,7 +656,7 @@ def render(video, work, channel=None):
         log(f"  {len(missing)} cena(s) sem imagem, tentando de novo…")
         time.sleep(30)
         missing = [(i, p) for i, p in missing
-                   if not image(p, w, h, clips[i]["img"], (base_seed if cine else base_seed + i) + 7, style=look_for(scenes[i]))]
+                   if not image(p, *size_for(scenes[i]), clips[i]["img"], (base_seed if cine else base_seed + i) + 7, style=look_for(scenes[i]))]
     made = len(scenes) - len(reuse)
     if len(missing) > made * 0.3:
         # Vídeo com metade das cenas repetidas não vale publicar: volta para a fila e tenta mais tarde
@@ -652,7 +670,7 @@ def render(video, work, channel=None):
     for n, (i, _) in enumerate(missing):
         # Reaproveita uma imagem boa que não é a vizinha, espelhada e noutro recorte
         far = [p for p in ok if abs(int(os.path.basename(p)[1:-4]) - i) > 1] or ok
-        fallback_image(clips[i]["img"], w, h, far[(i * 3) % len(far)] if far else None, salt=n)
+        fallback_image(clips[i]["img"], *size_for(scenes[i]), far[(i * 3) % len(far)] if far else None, salt=n)
 
     silent = os.path.join(work, "video.mp4")
     log(f"  montando ({style})…")
@@ -734,14 +752,14 @@ def render(video, work, channel=None):
 
     ass = os.path.join(work, "cap.ass")
     # Bonequinhos: o quadro da 1ª cena já é o gancho (o texto por cima embolava)
-    captions(words, short, w, h, ass, hook=None if stick else script.get("thumbnail_text"), low=stick, title=script.get("title"))
+    captions(words, short, w, h, ass, hook=None if stick else script.get("thumbnail_text"), low=stick, title=script.get("title"), collage=collage)
     final = os.path.join(work, "final.mp4")
     args = ["ffmpeg", "-v", "error", "-y", "-i", silent, "-i", wav]
     if style in ("whiteboard", "stickman"):  # papel limpo: sem vinheta, grão nem partículas
         fc = f"[0:v]subtitles={ass}:fontsdir={FONTS}[s]"
         bar = 2
-    elif collage:  # papel com grão de filme, sem partículas
-        fc = f"[0:v]noise=alls=7:allf=t,vignette=PI/6,subtitles={ass}:fontsdir={FONTS}[s]"
+    elif collage:  # sem grão: o TikTok recomprime e o grão vira borrão quadriculado
+        fc = f"[0:v]subtitles={ass}:fontsdir={FONTS}[s]"
         bar = 2
     else:
         # Cor mais viva + vinheta + partículas de luz + grão de filme + legendas
@@ -760,7 +778,7 @@ def render(video, work, channel=None):
     else:
         fc += ";[s]null[v]"
     args += ["-filter_complex", fc, "-map", "[v]", "-map", "1:a", "-c:v", "libx264", "-preset", "medium" if short else "faster",
-             "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", final]
+             "-crf", "17" if collage and short else "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", final]
     subprocess.run(args, check=True)
 
     # Capa
@@ -873,10 +891,13 @@ def to_tiktok(video, final, work, publish_at):
     account = ch.get("tiktok_account")
     if not account:
         return
-    small = os.path.join(work, "tiktok.mp4")  # cópia mais leve (limite de 50 MB por arquivo no storage)
-    # teto de 3,5 Mbps: o TikTok baixa daqui e isso conta na banda do Supabase
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", final, "-c:v", "libx264", "-preset", "medium", "-crf", "25",
-                    "-maxrate", "3500k", "-bufsize", "7M", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", small], check=True)
+    small = os.path.join(work, "tiktok.mp4")  # limite de 50 MB por arquivo no storage
+    # Qualidade alta com teto pelo tamanho: até ~32 MB por vídeo (o TikTok baixa daqui e isso conta na banda do Supabase)
+    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", final],
+                               capture_output=True, text=True, check=True).stdout.strip())
+    cap = int(min(6000, 32 * 8000 / max(1, dur) - 170))
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", final, "-c:v", "libx264", "-preset", "slow", "-crf", "20",
+                    "-maxrate", f"{cap}k", "-bufsize", f"{cap * 2}k", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", small], check=True)
     url = storage_upload(small, f"{video['user_id']}/youtube/{video['id']}-tiktok.mp4", "video/mp4")
     script = video["script"]
     tags = [t for t in re.findall(r"#\w+", script.get("description", "")) if t.lower() != "#shorts"][:5]

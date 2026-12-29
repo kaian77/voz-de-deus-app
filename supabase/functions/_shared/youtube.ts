@@ -300,10 +300,11 @@ const CINEMATIC =
   `Roteiro como HISTÓRIA contada (não lista de fatos): gancho com virada ("...e aí tudo piorou"), tensão crescente, momento emocional e a lição no fim, ` +
   `sempre fiel ao texto bíblico.`;
 
-/** Estilo colagem (estilo Vox): gravuras antigas recortadas, adesivos, etiquetas, TV antiga e mapa com a rota. */
+/** Estilo colagem (estilo Vox): pinturas clássicas recortadas, adesivos, etiquetas, TV antiga e mapa com a rota. */
 const COLLAGE =
-  `\n\nESTILO DESTE CANAL: colagem de papel estilo documentário (Vox): cada cena é uma gravura antiga em preto e branco recortada sobre papel colorido. ` +
-  `Nas imagens descreva UM assunto claro (pessoa, objeto, construção, multidão) como gravura do século XIX, sem cenário complicado. ` +
+  `\n\nESTILO DESTE CANAL: colagem de papel estilo documentário (Vox): cada cena é uma ilustração pintada colorida recortada sobre papel colorido. ` +
+  `Nas imagens descreva UM assunto claro (pessoa, objeto, construção, multidão) como ilustração pintada, colorida e clara, sem cenário complicado (não escreva "painting", "frame" nem "museum": a IA desenha um quadro na parede). ` +
+  `Na narração não escreva a referência entre parênteses (ex.: "(Gênesis 6:22)"): ela vai na label. ` +
   `Varie o layout: use sticker quando a cena tem um personagem de corpo inteiro, map quando a história muda de lugar (1 ou 2 por vídeo, ` +
   `descrevendo o mapa antigo da região e label "Origem → Destino"), tv para um momento marcante e photo no resto. ` +
   `Toda cena tem label curta (lugar, nome, data ou versículo).`;

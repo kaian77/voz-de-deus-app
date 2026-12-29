@@ -301,15 +301,37 @@ def _paper(w, h, color, seed):
     return Image.fromarray(np.clip(arr, 0, 255).astype("uint8")).convert("RGBA")
 
 
-def _engrave(im, tint=(1.0, 0.95, 0.86)):
-    """Foto antiga: preto e branco com contraste e um tom sépia leve."""
+def _tone(im):
+    """Foto da colagem: colorida, um pouco mais viva e levemente quente (combina com o papel)."""
     import numpy as np
-    from PIL import ImageOps
+    from PIL import Image, ImageEnhance
 
-    g = ImageOps.autocontrast(ImageOps.grayscale(im.convert("RGB")), cutoff=1)
-    a = np.asarray(g, dtype=np.float32)[..., None] * np.array(tint, dtype=np.float32)[None, None, :]
-    from PIL import Image
+    im = ImageEnhance.Contrast(ImageEnhance.Color(im.convert("RGB")).enhance(1.12)).enhance(1.05)
+    a = np.asarray(im, dtype=np.float32) * np.array((1.0, 0.985, 0.95), dtype=np.float32)
     return Image.fromarray(np.clip(a, 0, 255).astype("uint8"))
+
+
+def trim_frame(im, limit=0.16):
+    """Tira moldura/margem que a IA às vezes desenha em volta da imagem: em cada lado, corta até a última faixa lisa
+    (branca, preta...) achada perto da borda."""
+    import numpy as np
+
+    g = np.asarray(im.convert("L"), dtype=np.float32)
+    h, w = g.shape
+    rows = g[:, int(w * 0.18):int(w * 0.82)].std(1)
+    cols = g[int(h * 0.18):int(h * 0.82)].std(0)
+
+    def cut(v):
+        n = int(len(v) * limit)
+        flat = np.nonzero(v[:n] < 5)[0]
+        if not len(flat) or flat[0] > len(v) * 0.05:  # sem faixa lisa encostada na borda: não é moldura
+            return 0
+        if len(flat) > n * 0.9:  # tudo liso: é o fundo da pintura, não uma moldura
+            return 0
+        return int(flat[-1]) + 4
+
+    t, b, l, r = cut(rows), cut(rows[::-1]), cut(cols), cut(cols[::-1])
+    return im.crop((l, t, w - r, h - b)) if t or b or l or r else im
 
 
 def _contain(im, bw, bh):
@@ -354,7 +376,7 @@ def _card(im, bw, bh, rng, border=0.035, torn=True):
     """Foto antiga com borda branca, borda de baixo rasgada e sombra."""
     from PIL import Image
 
-    ph = _contain(_engrave(im), bw, bh)
+    ph = _contain(_tone(im), bw, bh)
     b = max(8, int(min(ph.size) * border))
     card = Image.new("RGBA", (ph.width + 2 * b, ph.height + 2 * b), (247, 243, 232, 255))
     card.paste(ph, (b, b))
@@ -364,14 +386,14 @@ def _card(im, bw, bh, rng, border=0.035, torn=True):
 
 
 def _sticker(cut, bh):
-    """Recorte do personagem em P&B com contorno branco grosso (adesivo)."""
+    """Recorte do personagem com contorno branco grosso (adesivo)."""
     from PIL import Image, ImageFilter
 
     cut = cut.crop(cut.getbbox() or (0, 0, cut.width, cut.height))
     k = bh / cut.height
     cut = cut.resize((max(1, int(cut.width * k)), max(1, int(cut.height * k))), Image.LANCZOS)
     alpha = cut.split()[-1]
-    g = _engrave(cut).convert("RGBA")
+    g = _tone(cut).convert("RGBA")
     g.putalpha(alpha)
     pad = max(10, int(bh * 0.02))
     big = Image.new("L", (cut.width + pad * 2, cut.height + pad * 2), 0)
@@ -429,18 +451,18 @@ def _tape(w, h):
 
 def _tv(im, width):
     """TV antiga de madeira com a foto na tela."""
-    from PIL import Image, ImageDraw
+    from PIL import Image, ImageDraw, ImageOps
 
     h = int(width * 0.74)
     tv = Image.new("RGBA", (width, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(tv)
     d.rounded_rectangle([0, 0, width, h], radius=int(width * 0.08), fill=(120, 72, 40, 255), outline=(70, 40, 22, 255), width=6)
     sx0, sy0, sx1, sy1 = int(width * 0.07), int(h * 0.1), int(width * 0.74), int(h * 0.9)
-    screen = _engrave(im).resize((sx1 - sx0, sy1 - sy0), Image.LANCZOS).convert("RGBA")
+    screen = ImageOps.fit(_tone(im), (sx1 - sx0, sy1 - sy0), Image.LANCZOS).convert("RGBA")
     lines = Image.new("RGBA", screen.size, (0, 0, 0, 0))
     ld = ImageDraw.Draw(lines)
     for y in range(0, screen.height, 4):
-        ld.line([(0, y), (screen.width, y)], fill=(0, 0, 0, 40))
+        ld.line([(0, y), (screen.width, y)], fill=(0, 0, 0, 16))
     screen.alpha_composite(lines)
     m = Image.new("L", screen.size, 0)
     ImageDraw.Draw(m).rounded_rectangle([0, 0, screen.width, screen.height], radius=int(width * 0.05), fill=255)
@@ -470,18 +492,18 @@ def _zoom_crop(im, k=1.7):
 
 def _scene_layers(sc, w, h, rng, si):
     """Monta as camadas de uma cena (imagem final de cada elemento + onde e quando entra).
-    Vertical: tudo entre 4% e 64% da altura, para não brigar com as legendas (que ficam perto dos 70%)."""
+    Vertical: título até 13% da altura, colagem entre 15% e 71%, legendas logo abaixo (75%), acima dos botões do app."""
     from PIL import Image
 
-    im = Image.open(sc["img"]).convert("RGB")
+    im = trim_frame(Image.open(sc["img"]).convert("RGB"))
     u = min(w, h)
     vertical = h > w
     layers = []
     layout = sc.get("layout") or "photo"
     label = (sc.get("label") or "").strip()
     tag_c = TAG_COLORS[si % len(TAG_COLORS)]
-    cy = 0.35 if vertical else 0.47
-    top = 0.09 if vertical else 0.1  # linha das etiquetas e do selo
+    cy = 0.435 if vertical else 0.47
+    top = 0.168 if vertical else 0.1  # linha das etiquetas e do selo
 
     def add(img, cx, cy_, delay, kind="drop", angle=0.0):
         if angle:
@@ -490,7 +512,7 @@ def _scene_layers(sc, w, h, rng, si):
                        "delay": delay, "kind": kind, "phase": float(rng.uniform(0, 6.28))})
 
     if layout == "map":
-        card = _card(im, int(w * 0.94), int(h * (0.56 if vertical else 0.8)), rng, torn=False)
+        card = _card(im, int(w * 0.94), int(h * (0.54 if vertical else 0.8)), rng, torn=False)
         add(_shadowed(card), 0.5, cy, 0.0, "pop")
         layers[-1]["route"] = True
         parts = [p.strip() for p in label.replace("->", "→").split("→") if p.strip()]
@@ -502,16 +524,16 @@ def _scene_layers(sc, w, h, rng, si):
     elif layout == "sticker" and sc.get("cut"):
         back = _shadowed(_card(im, int(w * 0.62), int(h * 0.3), rng))
         add(back, 0.68 if vertical else 0.64, cy - 0.06, 0.0, "slide", float(rng.uniform(4, 8)))
-        stick = _shadowed(_sticker(Image.open(sc["cut"]).convert("RGBA"), int(h * (0.5 if vertical else 0.78))))
+        stick = _shadowed(_sticker(Image.open(sc["cut"]).convert("RGBA"), int(h * (0.53 if vertical else 0.78))))
         add(stick, 0.4, cy + 0.03, 0.25, "pop", float(rng.uniform(-4, 2)))
     else:
-        card = _shadowed(_card(im, int(w * (0.92 if vertical else 0.62)), int(h * (0.5 if vertical else 0.72)), rng))
+        card = _shadowed(_card(im, int(w * (0.94 if vertical else 0.62)), int(h * (0.54 if vertical else 0.72)), rng))
         add(card, 0.48, cy, 0.0, "drop", float(rng.uniform(-3, 3)))
-        add(_tape(int(u * 0.24), int(u * 0.06)), 0.5 + float(rng.uniform(-0.15, 0.15)), cy - (0.25 if vertical else 0.36),
+        add(_tape(int(u * 0.24), int(u * 0.06)), 0.5 + float(rng.uniform(-0.15, 0.15)), cy - (0.262 if vertical else 0.36),
             0.2, "pop", float(rng.uniform(-12, 12)))
         # Segunda foto: detalhe ampliado entrando de lado por cima do canto de baixo
-        detail = _shadowed(_card(_zoom_crop(im), int(w * (0.4 if vertical else 0.26)), int(h * (0.2 if vertical else 0.34)), rng))
-        add(detail, 0.76 if vertical else 0.8, cy + (0.22 if vertical else 0.3), 1.1, "slide", float(rng.uniform(4, 9)))
+        detail = _shadowed(_card(_zoom_crop(im), int(w * (0.34 if vertical else 0.26)), int(h * (0.18 if vertical else 0.34)), rng))
+        add(detail, 0.76 if vertical else 0.8, cy + (0.2 if vertical else 0.3), 1.1, "slide", float(rng.uniform(4, 9)))
     # Selo no canto e etiqueta com o lugar/nome em cima (fora do caminho das legendas)
     add(_shadowed(_stamp(im, int(u * 0.17), rng), blur=6, off=(4, 6)), 0.86, top + 0.01, 0.45, "pop", float(rng.uniform(-14, 14)))
     if label:
@@ -528,7 +550,7 @@ def collage_video(scenes, w, h, out, fps=FPS, seed=7):
 
     rng = np.random.default_rng(seed)
     proc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
-                             "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17",
+                             "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "12",
                              "-pix_fmt", "yuv420p", out], stdin=subprocess.PIPE)
     ent = 0.42  # tempo de entrada de cada elemento
     for si, sc in enumerate(scenes):
@@ -548,9 +570,6 @@ def collage_video(scenes, w, h, out, fps=FPS, seed=7):
                 q = min(1.0, q)
                 e = _back(q)
                 img, x, y = L["img"], L["x"], L["y"]
-                # Respiro contínuo depois de entrar (camadas andam um pouco em sentidos diferentes)
-                x += int(6 * math.sin(t * 0.7 + L["phase"]))
-                y += int(5 * math.cos(t * 0.6 + L["phase"]))
                 if q < 1:
                     if L["kind"] == "drop":
                         y -= int((1 - e) * h * 0.55)
@@ -583,7 +602,12 @@ def collage_video(scenes, w, h, out, fps=FPS, seed=7):
                             continue
                         px, py = (ax, ay) if k == 0 else (bx, by)
                         frame.paste(tg, (int(min(max(0, px - tg.width / 2), w - tg.width)), int(py + r * 1.6)), tg)
-            proc.stdin.write(frame.convert("RGB").tobytes())
+            # Câmera se aproximando devagar, em fração de pixel (andar de pixel em pixel fazia a imagem tremer)
+            z = 1 + 0.05 * (f / n if si % 2 == 0 else 1 - f / n)
+            bw, bh = w / z, h / z
+            x0, y0 = (w - bw) / 2, (h - bh) * 0.45
+            frame = frame.convert("RGB").resize((w, h), Image.BICUBIC, box=(x0, y0, x0 + bw, y0 + bh))
+            proc.stdin.write(frame.tobytes())
     proc.stdin.close()
     if proc.wait() != 0:
         raise RuntimeError("falha ao gerar o vídeo em colagem")

@@ -23,6 +23,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 AD = os.path.join(HERE, "engine", "scripts", "ad.py")
 CINEMA = os.path.join(HERE, "engine", "scripts", "cinema.py")
+VITRINE = os.path.join(HERE, "engine", "scripts", "vitrine.py")
 URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 KEY = os.environ.get("SUPABASE_SERVICE_KEY", "")
 MAX_ATTEMPTS = 3
@@ -158,7 +159,7 @@ def cinema_spec(brief, name, photos):
     }
 
 
-def render(row):
+def render(row, suffix=""):
     with tempfile.TemporaryDirectory() as tmp:
         brief = row.get("brief") or {}
         style = brief.get("style") or "cinema"
@@ -173,7 +174,9 @@ def render(row):
                     raise
                 print(f"   foto {i + 1} ignorada: {e}", flush=True)
         if style == "cinema":
-            spec, engine = cinema_spec(brief, row["name"], photos), CINEMA
+            spec = cinema_spec(brief, row["name"], photos)
+            # Padrão: vitrine (pin inteiro e nítido). O cinema.py ficou só para o suspense, que esconde o produto
+            engine = CINEMA if spec["teaser"] else VITRINE
         else:
             spec, engine = briefing(brief, row["name"], brief.get("handle") or ""), AD
         with open(os.path.join(tmp, "briefing.json"), "w", encoding="utf-8") as f:
@@ -182,10 +185,11 @@ def render(row):
         p = subprocess.run([sys.executable, engine, "briefing.json", "video.mp4"], cwd=tmp, capture_output=True, text=True, timeout=900)
         if p.returncode != 0 or not os.path.exists(out):
             raise RuntimeError(f"render falhou: {(p.stderr or p.stdout)[-400:]}")
-        out = compress(out)
+        if engine != VITRINE:  # a vitrine já sai leve (~5 MB) e sem perder qualidade
+            out = compress(out)
         with open(out, "rb") as f:
             data = f.read()
-    path = f"{row['user_id']}/videos/{row['id']}.mp4"
+    path = f"{row['user_id']}/videos/{row['id']}{suffix}.mp4"
     http("POST", f"{URL}/storage/v1/object/media/{path}", data, {"Content-Type": "video/mp4", "x-upsert": "true"}, raw=True)
     return f"{URL}/storage/v1/object/public/media/{path}"
 
@@ -197,6 +201,8 @@ def main():
         requeue_stuck()
         print("queued" if queued() else "empty")
         return
+    if "--redo-scheduled" in sys.argv:
+        return redo_scheduled()
     # Lotes grandes (ex.: 50 vídeos da estratégia): continua pegando a fila até esvaziar ou chegar perto do limite do job
     started = time.time()
     while time.time() - started < 35 * 60:
@@ -205,6 +211,37 @@ def main():
             break
         for row in rows:
             render_one(row)
+
+
+def redo_scheduled():
+    """Refaz, com o editor atual, os vídeos de produto que já estão agendados: troca só o arquivo do post (o horário e a
+    legenda ficam iguais). Post que sai em menos de 20 minutos fica como está."""
+    limit = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=20)).isoformat()
+    posts = rest("GET", "posts?kind=eq.reel&status=in.(scheduled,pending_approval)&scheduled_at=gt."
+                 f"{urllib.parse.quote(limit)}&order=scheduled_at&select=id,title,media") or []
+    suffix = "-" + dt.datetime.now(dt.timezone.utc).strftime("%y%m%d%H%M")
+    done = failed = 0
+    for post in posts:
+        row = (rest("GET", f"product_videos?post_id=eq.{post['id']}&status=eq.ready&select=*") or [None])[0]
+        old = ((post.get("media") or [{}])[0] or {}).get("url") or ""
+        brief = (row or {}).get("brief") or {}
+        # Só o que saiu deste editor (vídeo trocado à mão ou de outro estilo não é mexido)
+        if not row or old != row.get("video_url") or (brief.get("style") or "cinema") != "cinema" or brief.get("teaser") is True:
+            continue
+        print(f"-> {post['title']}", flush=True)
+        try:
+            url = render(row, suffix)
+            media = [{**post["media"][0], "url": url}, *post["media"][1:]]
+            if not rest("PATCH", f"posts?id=eq.{post['id']}&status=in.(scheduled,pending_approval)", {"media": media}):
+                print("   o post já saiu; ficou o vídeo antigo", flush=True)
+                continue
+            rest("PATCH", f"product_videos?id=eq.{row['id']}", {"video_url": url})
+            done += 1
+            print("   ok", flush=True)
+        except Exception as e:  # noqa: BLE001 — o vídeo antigo continua no post
+            failed += 1
+            print(f"   erro (ficou o vídeo antigo): {e}", flush=True)
+    print(f"refeitos: {done}; com erro: {failed}", flush=True)
 
 
 def render_one(row):
