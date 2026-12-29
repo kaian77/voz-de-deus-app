@@ -11,6 +11,9 @@ on:
         description: "Refazer os vídeos de produto que já estão agendados (troca só o arquivo)"
         type: boolean
         default: false
+      only:
+        description: "Refazer só os que têm este texto no nome ou no roteiro (vazio = todos)"
+        default: ""
   schedule:
     - cron: "17 12,17,22 * * *" # 9h17, 14h17 e 19h17 (Brasília)
 
@@ -75,6 +78,7 @@ jobs:
         if: steps.queue.outputs.status == 'queued'
         env:
           REDO: ${{ inputs.redo }}
+          REDO_ONLY: ${{ inputs.only }}
         run: |
           if [[ $REDO == true ]]; then python3 video/worker.py --redo-scheduled; fi
           python3 video/worker.py

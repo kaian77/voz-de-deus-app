@@ -11,6 +11,7 @@ passando. Mesmo roteiro (JSON) do cinema.py; o cinema.py continua só para os v�
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 
@@ -114,6 +115,7 @@ def full_frame(im):
 def text_block(text, size, max_w=900, color=(255, 255, 255), accent=(255, 199, 44), box=None, path=ANTON,
                upper=True, max_lines=3, shadow=True):
     """Bloco de texto centralizado. box = cor da faixa atrás de cada linha. Encolhe até caber."""
+    text = re.sub(r"\*([^*]+)\*([,.!?;:…]+)", r"*\1\2*", str(text or ""))  # "*corpo*," deixava um asterisco na tela
     words = words_of(text) if upper else [(w, False) for w in str(text or "").replace("*", "").split()]
     if not words:
         return None
