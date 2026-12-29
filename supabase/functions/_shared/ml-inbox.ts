@@ -1,5 +1,5 @@
 // Mercado Livre na caixa de entrada do Studio: perguntas dos anúncios (antes da compra) e mensagens dos pedidos (depois).
-// O cron lê a cada 3 min; a resposta sai pela API (POST /answers ou mensagem do pack). A IA não responde sozinha aqui.
+// O cron lê a cada 3 min; a resposta sai pela API (POST /answers ou mensagem do pack). Quem responde sozinho é o ml-agent.ts.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { ml, mlTokenFor } from "./mercadolivre.ts";
 import { notify } from "./push.ts";
@@ -15,13 +15,18 @@ async function conversationFor(db: SupabaseClient, acc: Account, contactId: stri
   if (found) return found;
   const { data } = await db.from("conversations").insert({
     user_id: acc.user_id, account_id: acc.id, channel: "mercadolivre", contact_id: contactId, contact_name: name,
-    ai_enabled: false, meta, status: "open", unread: 0, last_message_at: new Date(0).toISOString(),
+    ai_enabled: true, meta, status: "open", unread: 0, last_message_at: new Date(0).toISOString(),
   }).select().single();
   return data;
 }
 
 /** Grava a mensagem com a data do ML (sem duplicar). Retorna true se é nova. */
 async function store(db: SupabaseClient, conv: any, m: { externalId: string; text: string; at: string; inbound: boolean }) {
+  // Resposta da própria IA voltando pela leitura com outro id: já está no histórico, não é da equipe
+  if (!m.inbound) {
+    const { data: own } = await db.from("messages").select("id").eq("conversation_id", conv.id).eq("sender", "ai").eq("text", m.text).limit(1);
+    if (own?.length) return false;
+  }
   const { error } = await db.from("messages").insert({
     user_id: conv.user_id, conversation_id: conv.id, direction: m.inbound ? "in" : "out", sender: m.inbound ? "contact" : "human",
     text: m.text, external_id: m.externalId, created_at: m.at,
@@ -32,12 +37,18 @@ async function store(db: SupabaseClient, conv: any, m: { externalId: string; tex
   if (m.inbound) {
     patch.last_inbound_at = m.at;
     patch.unread = conv.unread = (conv.unread ?? 0) + 1;
-  } else patch.unread = conv.unread = 0;
+  } else {
+    patch.unread = conv.unread = 0;
+    // A equipe respondeu pelo app do ML: a chefe já cuidou, a IA volta a atender
+    if (conv.meta?.boss) patch.meta = conv.meta = { ...conv.meta, boss: null };
+  }
   await db.from("conversations").update(patch).eq("id", conv.id);
   return true;
 }
 
 async function setPending(db: SupabaseClient, conv: any, pending: boolean, reason: string) {
+  // Troca/defeito com a chefe: o "já passei para a equipe" da IA não tira a conversa de "com você"
+  if (!pending && conv.meta?.boss) return;
   const status = pending ? "needs_human" : conv.status === "needs_human" ? "open" : conv.status;
   if (status === conv.status) return;
   conv.status = status;
@@ -78,7 +89,9 @@ async function syncPack(db: SupabaseClient, acc: Account, token: string, packId:
     if (await store(db, conv, { externalId: `mlm:${m.id}`, text: m.text ?? "", at: m.message_date?.created ?? new Date().toISOString(), inbound }) && inbound) fresh++;
   }
   const last = msgs[msgs.length - 1];
-  await setPending(db, conv, String(last.from?.user_id) !== String(acc.external_id), "Mensagem de pedido no Mercado Livre");
+  // "Obrigado", "ok": a IA já viu e não precisa de resposta
+  const settled = !fresh && conv.meta?.ai_ignored;
+  await setPending(db, conv, !settled && String(last.from?.user_id) !== String(acc.external_id), "Mensagem de pedido no Mercado Livre");
   return fresh;
 }
 
