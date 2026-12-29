@@ -6,6 +6,11 @@ name: Vídeos dos produtos
 
 on:
   workflow_dispatch:
+    inputs:
+      redo:
+        description: "Refazer os vídeos de produto que já estão agendados (troca só o arquivo)"
+        type: boolean
+        default: false
   schedule:
     - cron: "17 12,17,22 * * *" # 9h17, 14h17 e 19h17 (Brasília)
 
@@ -37,7 +42,12 @@ jobs:
 
       - name: Tem vídeo na fila?
         id: queue
-        run: echo "status=$(python3 video/worker.py --check)" >> "$GITHUB_OUTPUT"
+        env:
+          REDO: ${{ inputs.redo }}
+        run: |
+          status=$(python3 video/worker.py --check)
+          [[ $REDO == true ]] && status=queued
+          echo "status=$status" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@v5
         if: steps.queue.outputs.status == 'queued'
@@ -63,4 +73,8 @@ jobs:
 
       - name: Renderizar
         if: steps.queue.outputs.status == 'queued'
-        run: python3 video/worker.py
+        env:
+          REDO: ${{ inputs.redo }}
+        run: |
+          if [[ $REDO == true ]]; then python3 video/worker.py --redo-scheduled; fi
+          python3 video/worker.py
