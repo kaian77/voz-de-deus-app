@@ -53,12 +53,12 @@ CINEMATIC = (
 
 
 # Estilo colagem (estilo Vox): pinturas clássicas coloridas que viram fotos recortadas; mapas antigos para as rotas
-COLLAGE = ("classical baroque oil painting, museum masterpiece, rich vivid colors, dramatic golden light, sharp fine details, "
-           "expressive faces, single clear subject filling the image, edge to edge, no frame, no border, no text, no letters, no watermark")
-COLLAGE_STICKER = ("classical baroque oil painting of one full-body figure, head to feet visible, rich vivid colors, dramatic light, "
-                   "sharp fine details, isolated on a plain light beige background, no frame, no border, no text, no letters, no watermark")
-COLLAGE_MAP = ("antique hand-painted parchment map, old cartography, warm colors, blue sea, coastlines and mountains, top-down view, "
-               "edge to edge, no frame, no border, no text, no letters, no labels, no watermark")
+COLLAGE = ("epic biblical scene, realistic painted illustration, bright vivid colors, clear daylight, sharp focus, fine details, "
+           "expressive faces, single clear subject, full bleed scene, no text, no letters, no watermark")
+COLLAGE_STICKER = ("realistic painted illustration of one full-body figure, head to feet visible, bright vivid colors, clear light, "
+                   "sharp fine details, isolated on a plain light beige background, no text, no letters, no watermark")
+COLLAGE_MAP = ("flat antique world map, old cartography seen straight from above, parchment texture, blue sea, coastlines, tiny mountains and rivers, "
+               "full bleed, no text, no letters, no labels, no watermark")
 
 
 def now():
@@ -456,7 +456,7 @@ def captions(words, short, w, h, path, hook=None, low=False, title=None, collage
     palavras-chave em verde; no Short o título fica num cartão branco no alto depois do gancho."""
     # Short: um pouco abaixo do meio (fora da área dos botões do app); longo: embaixo.
     # low (bonequinhos): logo abaixo dos pés do boneco, ainda acima dos botões do app
-    size, per, align, margin = (140, 2, 2, int(h * (0.24 if low else 0.215 if collage else 0.30))) if short else (56, 6, 2, 70)
+    size, per, align, margin = (120 if collage else 140, 2, 2, int(h * (0.24 if low else 0.215 if collage else 0.30))) if short else (56, 6, 2, 70)
     head = (
         "[Script Info]\nScriptType: v4.00+\nWrapStyle: 0\n"
         f"PlayResX: {w}\nPlayResY: {h}\n\n"
@@ -464,7 +464,7 @@ def captions(words, short, w, h, path, hook=None, low=False, title=None, collage
         "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
         f"Style: Cap,Poppins,{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,{9 if short else 4},"
         f"{2 if short else 1},{align},60,60,{margin},1\n"
-        f"Style: Hook,Poppins,{150 if short else 110},&H0000D7FF,&H0000D7FF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,{11 if short else 8},4,8,60,60,0,1\n"
+        f"Style: Hook,Poppins,{120 if collage else 150 if short else 110},&H0000D7FF,&H0000D7FF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,{11 if short else 8},4,8,60,60,0,1\n"
         # Cartão do título (fundo branco opaco, texto escuro): BorderStyle 3, o contorno vira a margem do cartão
         f"Style: Head,Poppins,{50 if collage else 58},&H00332419,&H00332419,&H00FFFFFF,&H50000000,-1,0,0,0,100,100,0,0,3,16,0,8,90,90,0,1\n\n"
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
@@ -500,7 +500,7 @@ def captions(words, short, w, h, path, hook=None, low=False, title=None, collage
     if hook:
         # Texto do gancho (o mesmo da capa) entra com impacto nos primeiros segundos
         txt = hook.upper().replace("{", "").replace("}", "")
-        pos = f"\\pos({w // 2},{int(h * (0.16 if short else 0.10))})"
+        pos = f"\\pos({w // 2},{int(h * (0.045 if collage else 0.16 if short else 0.10))})"
         lines.insert(0, f"Dialogue: 1,{ass_time(0.05)},{ass_time(2.4 if short else 3.2)},Hook,,0,0,0,,"
                         f"{{{pos}\\fad(0,300)\\fscx140\\fscy140\\t(0,220,\\fscx100\\fscy100)}}{txt}")
     if short and title and words:

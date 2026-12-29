@@ -323,7 +323,7 @@ def trim_frame(im, limit=0.16):
 
     def cut(v):
         n = int(len(v) * limit)
-        flat = np.nonzero(v[:n] < 9)[0]
+        flat = np.nonzero(v[:n] < 5)[0]
         if not len(flat) or flat[0] > len(v) * 0.05:  # sem faixa lisa encostada na borda: não é moldura
             return 0
         if len(flat) > n * 0.9:  # tudo liso: é o fundo da pintura, não uma moldura
