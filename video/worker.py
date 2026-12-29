@@ -11,6 +11,7 @@ import datetime as dt
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -219,6 +220,7 @@ def redo_scheduled():
     limit = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=20)).isoformat()
     posts = rest("GET", "posts?kind=eq.reel&status=in.(scheduled,pending_approval)&scheduled_at=gt."
                  f"{urllib.parse.quote(limit)}&order=scheduled_at&select=id,title,media") or []
+    only = os.environ.get("REDO_ONLY") or ""  # regex: só os vídeos com isto no nome ou no roteiro
     suffix = "-" + dt.datetime.now(dt.timezone.utc).strftime("%y%m%d%H%M")
     done = failed = 0
     for post in posts:
@@ -227,6 +229,8 @@ def redo_scheduled():
         brief = (row or {}).get("brief") or {}
         # Só o que saiu deste editor (vídeo trocado à mão ou de outro estilo não é mexido)
         if not row or old != row.get("video_url") or (brief.get("style") or "cinema") != "cinema" or brief.get("teaser") is True:
+            continue
+        if only and not re.search(only, post["title"] + json.dumps(brief, ensure_ascii=False), re.I):
             continue
         print(f"-> {post['title']}", flush=True)
         try:
